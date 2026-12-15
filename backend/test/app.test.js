@@ -3,6 +3,13 @@ import { PassThrough } from "node:stream";
 import test from "node:test";
 import request from "supertest";
 import { createApp } from "../src/app.js";
+import { createAuthService } from "../src/services/auth.js";
+
+const authService = createAuthService({
+  adminEmail: "admin@example.com",
+  adminPassword: "password",
+  secret: "test-secret"
+});
 
 function createSongModel(items = []) {
   return {
@@ -41,7 +48,8 @@ function createSongModel(items = []) {
 test("lists songs with pagination and range headers", async () => {
   const app = createApp({
     songModel: createSongModel([{ _id: "1", title: "Test" }]),
-    storageService: { upload: async () => {}, remove: async () => {} }
+    storageService: { upload: async () => {}, remove: async () => {} },
+    authService
   });
 
   const response = await request(app).get("/api/songs?page=1&limit=10");
@@ -55,7 +63,8 @@ test("lists songs with pagination and range headers", async () => {
 test("returns 404 for an unknown route", async () => {
   const app = createApp({
     songModel: createSongModel(),
-    storageService: { upload: async () => {}, remove: async () => {} }
+    storageService: { upload: async () => {}, remove: async () => {} },
+    authService
   });
 
   const response = await request(app).get("/api/missing");
@@ -92,7 +101,8 @@ test("streams a requested byte range", async () => {
       },
       upload: async () => {},
       remove: async () => {}
-    }
+    },
+    authService
   });
 
   const response = await request(app)
@@ -103,4 +113,32 @@ test("streams a requested byte range", async () => {
   assert.equal(response.headers["content-range"], "bytes 0-4/5");
   assert.equal(response.headers["accept-ranges"], "bytes");
   assert.equal(response.body.toString(), "range");
+});
+
+test("protects admin uploads", async () => {
+  const app = createApp({
+    songModel: createSongModel(),
+    storageService: { upload: async () => {}, remove: async () => {} },
+    authService
+  });
+
+  const response = await request(app).post("/api/songs");
+
+  assert.equal(response.status, 401);
+});
+
+test("issues an admin token for valid credentials", async () => {
+  const app = createApp({
+    songModel: createSongModel(),
+    storageService: { upload: async () => {}, remove: async () => {} },
+    authService
+  });
+
+  const response = await request(app)
+    .post("/api/auth/login")
+    .send({ email: "admin@example.com", password: "password" });
+
+  assert.equal(response.status, 200);
+  assert.equal(typeof response.body.token, "string");
+  assert.equal(response.body.expiresIn, 86400);
 });

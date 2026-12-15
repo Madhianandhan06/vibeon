@@ -29,6 +29,9 @@ export function getEnvironment() {
     b2KeyId: required("B2_APPLICATION_KEY_ID"),
     b2ApplicationKey: required("B2_APPLICATION_KEY"),
     b2BucketName: required("B2_BUCKET_NAME"),
+    adminEmail: required("ADMIN_EMAIL"),
+    adminPassword: required("ADMIN_PASSWORD"),
+    authSecret: required("AUTH_SECRET"),
     mediaBaseUrl: mediaBaseUrl.replace(/\/$/, ""),
     corsOrigins: (process.env.B2_ALLOWED_ORIGINS ?? "")
       .split(",")

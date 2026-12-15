@@ -34,13 +34,26 @@ class PlayerController(context: Context) {
         )
     }
 
-    fun playQueue(controller: MediaController, songs: List<Song>) {
+    fun playQueue(
+        controller: MediaController,
+        songs: List<Song>,
+        startIndex: Int = 0,
+        playImmediately: Boolean = false
+    ) {
         if (songs.isEmpty()) {
             return
         }
 
         val items = songs.map(::toMediaItem)
-        controller.setMediaItems(items, true)
+        controller.setMediaItems(items, startIndex.coerceIn(0, items.lastIndex), 0L)
+        controller.prepare()
+        if (playImmediately) {
+            controller.play()
+        }
+    }
+
+    fun playAt(controller: MediaController, index: Int) {
+        controller.seekToDefaultPosition(index)
         controller.prepare()
         controller.play()
     }
@@ -53,14 +66,16 @@ class PlayerController(context: Context) {
     private fun toMediaItem(song: Song): MediaItem =
         MediaItem.Builder()
             .setMediaId(song.id)
-            .setUri(requireNotNull(song.audioUrl) { "Song ${song.id} is missing an audio URL" })
+            .setUri(song.audioUrl ?: "")
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(song.title)
                     .setArtist(song.artist)
                     .setAlbumTitle(song.album)
                     .setGenre(song.genre)
-                    .setArtworkUri(android.net.Uri.parse(requireNotNull(song.coverImageUrl)))
+                    .setArtworkUri(
+                        song.coverImageUrl?.takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it) }
+                    )
                     .build()
             )
             .build()

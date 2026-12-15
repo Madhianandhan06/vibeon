@@ -4,24 +4,65 @@ import android.Manifest
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
+import com.vibeon.app.data.model.Song
+import com.vibeon.app.ui.AdminViewModel
+import com.vibeon.app.ui.AppScreen
 import com.vibeon.app.ui.PlayerViewModel
+
+private val Purple = Color(0xFF7C4DFF)
+private val DeepPurple = Color(0xFF26144F)
+private val SurfaceDark = Color(0xFF15151E)
+private val AccentGreen = Color(0xFF1ED760)
 
 class MainActivity : ComponentActivity() {
     private val notificationPermission =
@@ -29,66 +70,644 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
         setContent {
-            val playerViewModel: PlayerViewModel = viewModel()
-            val error by playerViewModel.error.collectAsState()
-            val uiState by playerViewModel.uiState.collectAsState()
+            VibeonTheme {
+                val playerViewModel: PlayerViewModel = viewModel()
+                val adminViewModel: AdminViewModel = viewModel()
+                val player by playerViewModel.uiState.collectAsState()
+                val admin by adminViewModel.uiState.collectAsState()
 
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        if (error != null) {
-                            Text(text = error.orEmpty())
-                            Button(
-                                onClick = playerViewModel::retry,
-                                modifier = Modifier.padding(top = 16.dp)
-                            ) {
-                                Text(text = getString(R.string.retry))
+                Scaffold(
+                    containerColor = SurfaceDark,
+                    bottomBar = {
+                        Column {
+                            if (player.title.isNotBlank()) {
+                                MiniPlayer(
+                                    state = player,
+                                    onToggle = playerViewModel::togglePlayback,
+                                    onNext = playerViewModel::next,
+                                    onPrevious = playerViewModel::previous
+                                )
                             }
-                        } else if (!uiState.isLoaded) {
-                            Text(text = getString(R.string.loading_songs))
-                        } else {
-                            Text(
-                                text = uiState.title,
-                                style = MaterialTheme.typography.headlineMedium
-                            )
-                            Text(
-                                text = uiState.artist,
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                            Row(
-                                modifier = Modifier.padding(top = 24.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Button(onClick = playerViewModel::previous) {
-                                    Text(text = getString(R.string.previous))
-                                }
-                                Button(onClick = playerViewModel::togglePlayback) {
-                                    Text(
-                                        text = getString(
-                                            if (uiState.isPlaying) R.string.pause else R.string.play
-                                        )
+                            NavigationBar(containerColor = Color(0xFF1E1E29)) {
+                                AppScreen.entries.forEach { screen ->
+                                    NavigationBarItem(
+                                        selected = player.selectedScreen == screen,
+                                        onClick = { playerViewModel.selectScreen(screen) },
+                                        icon = { Text(screen.label.first().toString()) },
+                                        label = { Text(screen.label) }
                                     )
                                 }
-                                Button(onClick = playerViewModel::next) {
-                                    Text(text = getString(R.string.next))
-                                }
                             }
+                        }
+                    }
+                ) { padding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(padding)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(DeepPurple, SurfaceDark, Color(0xFF101016))
+                                )
+                            )
+                    ) {
+                        when (player.selectedScreen) {
+                            AppScreen.Home -> LibraryScreen(
+                                player = player,
+                                onPlay = playerViewModel::play,
+                                onFavorite = playerViewModel::toggleFavorite,
+                                onGenre = playerViewModel::selectGenre,
+                                onRetry = playerViewModel::retry
+                            )
+                            AppScreen.Search -> SearchScreen(
+                                player = player,
+                                onQuery = playerViewModel::setQuery,
+                                onPlay = playerViewModel::play,
+                                onFavorite = playerViewModel::toggleFavorite
+                            )
+                            AppScreen.Favorites -> FavoritesScreen(
+                                player = player,
+                                onPlay = playerViewModel::play,
+                                onFavorite = playerViewModel::toggleFavorite
+                            )
+                            AppScreen.Admin -> AdminScreen(
+                                state = admin,
+                                viewModel = adminViewModel,
+                                onUploaded = playerViewModel::refreshAfterAdminChange
+                            )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+private val AppScreen.label: String
+    get() = when (this) {
+        AppScreen.Home -> "Home"
+        AppScreen.Search -> "Search"
+        AppScreen.Favorites -> "Favorites"
+        AppScreen.Admin -> "Admin"
+    }
+
+@Composable
+private fun VibeonTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = androidx.compose.material3.darkColorScheme(
+            primary = Purple,
+            onPrimary = Color.White,
+            background = SurfaceDark,
+            surface = Color(0xFF181820),
+            onSurface = Color.White,
+            surfaceVariant = Color(0xFF24242F)
+        ),
+        content = content
+    )
+}
+
+@Composable
+private fun LibraryScreen(
+    player: com.vibeon.app.ui.PlayerUiState,
+    onPlay: (Song) -> Unit,
+    onFavorite: (Song) -> Unit,
+    onGenre: (String) -> Unit,
+    onRetry: () -> Unit
+) {
+    if (player.isLoading) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = AccentGreen)
+        }
+        return
+    }
+    if (player.error != null) {
+        EmptyState(player.error, "Check your connection and try again.", onRetry)
+        return
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 20.dp)
+    ) {
+        item { Header("Good evening", "Made for your mood") }
+        item { GenreRow(player.genres, player.selectedGenre, onGenre) }
+        item {
+            player.songs.firstOrNull()?.let {
+                FeaturedHero(it, onPlay, onFavorite, it.id in player.favoriteIds)
+            }
+        }
+        if (player.songs.size > 1) {
+            item { SectionTitle("Fresh in your library", "Recently added") }
+            item {
+                FeaturedRail(
+                    songs = player.songs.drop(1).take(8),
+                    favorites = player.favoriteIds,
+                    onPlay = onPlay,
+                    onFavorite = onFavorite
+                )
+            }
+        }
+        item { SectionTitle("Your music", "${player.songs.size} songs") }
+        items(player.songs, key = { it.id }) { song ->
+            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                SongCard(song, song.id in player.favoriteIds, onPlay, onFavorite)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchScreen(
+    player: com.vibeon.app.ui.PlayerUiState,
+    onQuery: (String) -> Unit,
+    onPlay: (Song) -> Unit,
+    onFavorite: (Song) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Header("Search", "Find songs, artists, albums")
+        OutlinedTextField(
+            value = player.query,
+            onValueChange = onQuery,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            placeholder = { Text("Search your library") },
+            singleLine = true
+        )
+        ContentList(player, onPlay, onFavorite, {})
+    }
+}
+
+@Composable
+private fun FavoritesScreen(
+    player: com.vibeon.app.ui.PlayerUiState,
+    onPlay: (Song) -> Unit,
+    onFavorite: (Song) -> Unit
+) {
+    val favorites = player.catalogSongs.filter { it.id in player.favoriteIds }
+    Column(modifier = Modifier.fillMaxSize()) {
+        Header("Favorites", "${favorites.size} saved songs")
+        if (favorites.isEmpty()) {
+            EmptyState("No favorites yet", "Tap the heart on any song to save it.")
+        } else {
+            SongList(favorites, player.favoriteIds, onPlay, onFavorite)
+        }
+    }
+}
+
+@Composable
+private fun Header(title: String, subtitle: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(AccentGreen),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("V", fontWeight = FontWeight.Black, color = Color.Black)
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFBDBDCA))
+        }
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF343443)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("M", fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun FeaturedHero(
+    song: Song,
+    onPlay: (Song) -> Unit,
+    onFavorite: (Song) -> Unit,
+    favorite: Boolean
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(240.dp)
+            .padding(horizontal = 16.dp),
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF24242D))
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            AsyncImage(
+                model = song.coverImageUrl,
+                contentDescription = song.title,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color(0xE5121218))
+                        )
+                    )
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(20.dp)
+            ) {
+                Text("FEATURED", color = AccentGreen, fontWeight = FontWeight.Bold)
+                Text(
+                    song.title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1
+                )
+                Text("${song.artist} • ${song.genre}", color = Color(0xFFE2E2EA))
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = { onPlay(song) },
+                        shape = CircleShape
+                    ) {
+                        Text("▶  Play")
+                    }
+                    OutlinedButton(
+                        onClick = { onFavorite(song) },
+                        shape = CircleShape
+                    ) {
+                        Text(if (favorite) "♥ Saved" else "♡ Save")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(title: String, subtitle: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Spacer(modifier = Modifier.weight(1f))
+        Text(subtitle, color = Color(0xFF8B8B98), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun FeaturedRail(
+    songs: List<Song>,
+    favorites: Set<String>,
+    onPlay: (Song) -> Unit,
+    onFavorite: (Song) -> Unit
+) {
+    LazyRow(
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        items(songs, key = { it.id }) { song ->
+            Card(
+                onClick = { onPlay(song) },
+                modifier = Modifier.width(150.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E27)),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column {
+                    AsyncImage(
+                        model = song.coverImageUrl,
+                        contentDescription = song.title,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(150.dp),
+                        contentScale = ContentScale.Crop
+                    )
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(song.title, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(
+                            song.artist,
+                            color = Color(0xFFAAAAB5),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1
+                        )
+                        Text(
+                            if (song.id in favorites) "♥ Saved" else "♡ Favorite",
+                            color = if (song.id in favorites) AccentGreen else Color(0xFFAAAAB5),
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GenreRow(genres: List<String>, selected: String, onGenre: (String) -> Unit) {
+    LazyRow(
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(genres) { genre ->
+            FilterChip(
+                selected = genre == selected,
+                onClick = { onGenre(genre) },
+                label = { Text(genre) }
+            )
+        }
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+}
+
+@Composable
+private fun ContentList(
+    player: com.vibeon.app.ui.PlayerUiState,
+    onPlay: (Song) -> Unit,
+    onFavorite: (Song) -> Unit,
+    onRetry: () -> Unit
+) {
+    when {
+        player.isLoading -> Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) { CircularProgressIndicator() }
+        player.error != null -> EmptyState(player.error, "Check your connection and try again.", onRetry)
+        player.songs.isEmpty() -> EmptyState("No songs found", "Try another search or genre.")
+        else -> SongList(player.songs, player.favoriteIds, onPlay, onFavorite)
+    }
+}
+
+@Composable
+private fun SongList(
+    songs: List<Song>,
+    favorites: Set<String>,
+    onPlay: (Song) -> Unit,
+    onFavorite: (Song) -> Unit
+) {
+    LazyColumn(
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            bottom = 20.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        items(songs, key = { it.id }) { song ->
+            SongCard(song, song.id in favorites, onPlay, onFavorite)
+        }
+    }
+}
+
+@Composable
+private fun SongCard(
+    song: Song,
+    favorite: Boolean,
+    onPlay: (Song) -> Unit,
+    onFavorite: (Song) -> Unit
+) {
+    Card(
+        onClick = { onPlay(song) },
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1D25)),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AsyncImage(
+                model = song.coverImageUrl,
+                contentDescription = song.title,
+                modifier = Modifier
+                    .size(58.dp)
+                    .clip(RoundedCornerShape(12.dp)),
+                contentScale = ContentScale.Crop
+            )
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(song.title, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(
+                    "${song.artist} • ${song.genre}",
+                    color = Color(0xFFBDBDCA),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1
+                )
+            }
+            TextButtonCompact(if (favorite) "♥" else "♡") {
+                onFavorite(song)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayer(
+    state: com.vibeon.app.ui.PlayerUiState,
+    onToggle: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit
+) {
+    Surface(
+        color = Color(0xFF24242D),
+        tonalElevation = 12.dp,
+        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AsyncImage(
+                model = state.coverUrl,
+                contentDescription = state.title,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp)),
+                contentScale = ContentScale.Crop
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(state.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(state.artist, color = Color(0xFFBDBDCA), maxLines = 1)
+            }
+            TextButtonCompact("◀", onPrevious)
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(AccentGreen),
+                contentAlignment = Alignment.Center
+            ) {
+                TextButtonCompact(if (state.isPlaying) "Ⅱ" else "▶", onToggle)
+            }
+            TextButtonCompact("▶▶", onNext)
+        }
+    }
+}
+
+@Composable
+private fun TextButtonCompact(label: String, onClick: () -> Unit) {
+    androidx.compose.material3.TextButton(onClick = onClick) {
+        Text(label, color = Color.White)
+    }
+}
+
+@Composable
+private fun EmptyState(
+    title: String,
+    message: String,
+    onRetry: (() -> Unit)? = null
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(message, color = Color(0xFFBDBDCA))
+        if (onRetry != null) {
+            Spacer(modifier = Modifier.height(16.dp))
+            Button(onClick = onRetry) { Text("Retry") }
+        }
+    }
+}
+
+@Composable
+private fun AdminScreen(
+    state: com.vibeon.app.ui.AdminUiState,
+    viewModel: AdminViewModel,
+    onUploaded: () -> Unit
+) {
+    if (!state.isLoggedIn) {
+        AdminLogin(state, viewModel)
+        return
+    }
+
+    var title by remember { mutableStateOf("") }
+    var artist by remember { mutableStateOf("") }
+    var album by remember { mutableStateOf("") }
+    var genre by remember { mutableStateOf("") }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
+        viewModel.selectAudio(it)
+    }
+    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
+        viewModel.selectCover(it)
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { Header("Upload music", "Add a song to Backblaze B2") }
+        item { AdminField(title, { title = it }, "Title") }
+        item { AdminField(artist, { artist = it }, "Artist") }
+        item { AdminField(album, { album = it }, "Album") }
+        item { AdminField(genre, { genre = it }, "Genre") }
+        item {
+            OutlinedButton(
+                onClick = { audioPicker.launch("audio/*") },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(state.audioName.ifBlank { "Choose audio file" }) }
+        }
+        item {
+            OutlinedButton(
+                onClick = { coverPicker.launch("image/*") },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(state.coverName.ifBlank { "Choose cover image" }) }
+        }
+        item {
+            Button(
+                onClick = {
+                    viewModel.upload(title, artist, album, genre, onUploaded)
+                },
+                enabled = !state.isBusy,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (state.isBusy) "Uploading…" else "Upload to B2") }
+        }
+        item {
+            OutlinedButton(
+                onClick = viewModel::logout,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Sign out") }
+        }
+        item { StatusMessage(state.message, state.error) }
+    }
+}
+
+@Composable
+private fun AdminLogin(
+    state: com.vibeon.app.ui.AdminUiState,
+    viewModel: AdminViewModel
+) {
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text("Admin access", style = MaterialTheme.typography.headlineLarge)
+        Spacer(modifier = Modifier.height(20.dp))
+        AdminField(email, { email = it }, "Admin email")
+        Spacer(modifier = Modifier.height(12.dp))
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Password") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Button(
+            onClick = { viewModel.login(email, password) },
+            enabled = !state.isBusy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (state.isBusy) "Signing in…" else "Sign in") }
+        StatusMessage(state.message, state.error)
+    }
+}
+
+@Composable
+private fun AdminField(value: String, onValueChange: (String) -> Unit, label: String) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(label) },
+        singleLine = true
+    )
+}
+
+@Composable
+private fun StatusMessage(message: String?, error: String?) {
+    if (message != null) {
+        Text(message, color = Color(0xFF81C784))
+    }
+    if (error != null) {
+        Text(error, color = Color(0xFFFF8A80))
     }
 }

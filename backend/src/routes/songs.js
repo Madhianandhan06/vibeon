@@ -30,8 +30,18 @@ function parseDuration(value) {
 }
 
 function buildSearchFilter(query) {
-  const search = query?.trim();
-  return search ? { $text: { $search: search } } : {};
+  const search = query?.q?.trim();
+  const genre = query?.genre?.trim();
+  const filter = {};
+
+  if (search) {
+    filter.$text = { $search: search };
+  }
+  if (genre && genre !== "All") {
+    filter.genre = genre;
+  }
+
+  return filter;
 }
 
 function parsePagination(query) {
@@ -87,13 +97,13 @@ function streamObject(songModel, storageService, keyName, contentName) {
   };
 }
 
-export function createSongRouter({ songModel, storageService }) {
+export function createSongRouter({ songModel, storageService, authService }) {
   const router = express.Router();
 
   router.get("/", async (req, res, next) => {
     try {
       const { page, limit, skip } = parsePagination(req.query);
-      const filter = buildSearchFilter(req.query.q);
+      const filter = buildSearchFilter(req.query);
       const hasSearch = Boolean(req.query.q?.trim());
       const sort = hasSearch
         ? { score: { $meta: "textScore" }, createdAt: -1 }
@@ -149,6 +159,7 @@ export function createSongRouter({ songModel, storageService }) {
 
   router.post(
     "/",
+    authService.requireAdmin,
     upload.fields([
       { name: "audio", maxCount: 1 },
       { name: "cover", maxCount: 1 }
@@ -173,6 +184,23 @@ export function createSongRouter({ songModel, storageService }) {
       const missingField = requiredText.find(
         (field) => typeof req.body[field] !== "string" || !req.body[field].trim()
       );
+
+      router.delete("/:id", authService.requireAdmin, async (req, res, next) => {
+        try {
+          const song = await songModel.findById(req.params.id).lean();
+          if (!song) {
+            return res.status(404).json({ error: "Song not found" });
+          }
+
+          await songModel.findByIdAndDelete(req.params.id);
+          await storageService.remove(
+            [song.audioKey, song.coverKey].filter(Boolean)
+          );
+          res.status(204).end();
+        } catch (error) {
+          next(error);
+        }
+      });
       if (missingField || duration === null) {
         return res.status(400).json({
           error: missingField

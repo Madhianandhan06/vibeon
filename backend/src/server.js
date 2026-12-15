@@ -2,6 +2,7 @@ import { createApp } from "./app.js";
 import { connectDatabase } from "./config/db.js";
 import { getEnvironment } from "./config/env.js";
 import { Song } from "./models/Song.js";
+import { createAuthService } from "./services/auth.js";
 import { createStorageService } from "./services/storage.js";
 
 const environment = getEnvironment();
@@ -11,6 +12,11 @@ await connectDatabase(environment.mongoUri);
 const app = createApp({
   songModel: Song,
   storageService: createStorageService(environment),
+  authService: createAuthService({
+    adminEmail: environment.adminEmail,
+    adminPassword: environment.adminPassword,
+    secret: environment.authSecret
+  }),
   corsOrigins: environment.corsOrigins
 });
 
