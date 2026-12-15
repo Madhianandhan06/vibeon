@@ -7,12 +7,13 @@ import androidx.media3.common.C
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.PreloadConfiguration
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.upstream.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.vibeon.app.MainActivity
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 class MusicPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
@@ -20,11 +21,14 @@ class MusicPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
 
-        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+        val httpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+        val httpDataSourceFactory = OkHttpDataSource.Factory(httpClient)
             .setUserAgent("VibeonAndroid/1.0")
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(15_000)
-            .setAllowCrossProtocolRedirects(true)
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -51,9 +55,6 @@ class MusicPlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
-            .apply {
-                setPreloadConfiguration(PreloadConfiguration.DEFAULT)
-            }
 
         val sessionActivityIntent = PendingIntent.getActivity(
             this,
