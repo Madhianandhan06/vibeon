@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 enum class AppScreen { Home, Search, Favorites, Library, Admin }
 
@@ -40,6 +42,8 @@ data class PlayerUiState(
     val nowPlayingOpen: Boolean = false,
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.Off,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
     val libraries: Map<String, Set<String>> = emptyMap(),
     val selectedLibrary: String? = null,
     val error: String? = null
@@ -79,6 +83,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 controller = readyController
                 readyController.addListener(playerListener)
                 loadSongs()
+                startProgressUpdates()
             },
             onError = { error ->
                 _uiState.value = _uiState.value.copy(
@@ -142,6 +147,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun openNowPlaying(open: Boolean) {
             _uiState.value = _uiState.value.copy(nowPlayingOpen = open)
+    }
+
+    fun seekTo(positionMs: Long) {
+        controller?.seekTo(positionMs.coerceAtLeast(0L))
     }
 
     fun toggleShuffle() {
@@ -258,6 +267,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             .toList()
 
         _uiState.value = state.copy(songs = filtered)
+    }
+
+    private fun startProgressUpdates() {
+        viewModelScope.launch {
+            while (isActive) {
+                controller?.let {
+                    _uiState.value = _uiState.value.copy(
+                        positionMs = it.currentPosition.coerceAtLeast(0L),
+                        durationMs = it.duration.takeIf { duration -> duration > 0L } ?: 0L
+                    )
+                }
+                delay(250)
+            }
+        }
     }
 
     override fun onCleared() {

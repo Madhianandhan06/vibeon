@@ -32,7 +32,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
@@ -40,6 +39,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
@@ -179,7 +179,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if (player.nowPlayingOpen) {
-                        NowPlayingSheet(
+                        FullScreenPlayer(
                             state = player,
                             onDismiss = { playerViewModel.openNowPlaying(false) },
                             onToggle = playerViewModel::togglePlayback,
@@ -187,6 +187,7 @@ class MainActivity : ComponentActivity() {
                             onPrevious = playerViewModel::previous,
                             onShuffle = playerViewModel::toggleShuffle,
                             onRepeat = playerViewModel::cycleRepeatMode,
+                            onSeek = playerViewModel::seekTo,
                             onFavorite = playerViewModel::toggleFavorite
                         )
                     }
@@ -661,9 +662,8 @@ private fun IconButtonCompact(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NowPlayingSheet(
+private fun FullScreenPlayer(
     state: com.vibeon.app.ui.PlayerUiState,
     onDismiss: () -> Unit,
     onToggle: () -> Unit,
@@ -671,18 +671,23 @@ private fun NowPlayingSheet(
     onPrevious: () -> Unit,
     onShuffle: () -> Unit,
     onRepeat: () -> Unit,
+    onSeek: (Long) -> Unit,
     onFavorite: (Song) -> Unit
 ) {
     val song = state.catalogSongs.firstOrNull { it.title == state.title }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF191922),
-        dragHandle = null
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF34234D), Color(0xFF15151E), Color(0xFF09090D))
+                )
+            )
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 12.dp),
+                .fillMaxSize()
+                .padding(horizontal = 24.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -692,20 +697,26 @@ private fun NowPlayingSheet(
                 Spacer(modifier = Modifier.weight(1f))
                 Spacer(modifier = Modifier.size(48.dp))
             }
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(30.dp))
             AsyncImage(
                 model = state.coverUrl,
                 contentDescription = state.title,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(360.dp)
+                    .weight(1f)
                     .clip(RoundedCornerShape(24.dp)),
                 contentScale = ContentScale.Crop
             )
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(28.dp))
             Text(state.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text(state.artist, color = Color(0xFFBDBDCA))
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(18.dp))
+            PlayerProgress(
+                positionMs = state.positionMs,
+                durationMs = state.durationMs,
+                onSeek = onSeek
+            )
+            Spacer(modifier = Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -748,6 +759,46 @@ private fun NowPlayingSheet(
             Spacer(modifier = Modifier.height(24.dp))
         }
     }
+}
+
+@Composable
+private fun PlayerProgress(
+    positionMs: Long,
+    durationMs: Long,
+    onSeek: (Long) -> Unit
+) {
+    var draggingPosition by remember { mutableStateOf<Float?>(null) }
+    val progress = if (durationMs > 0L) {
+        (draggingPosition ?: positionMs.toFloat()) / durationMs.toFloat()
+    } else {
+        0f
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Slider(
+            value = progress.coerceIn(0f, 1f),
+            onValueChange = { draggingPosition = it * durationMs },
+            onValueChangeFinished = {
+                draggingPosition?.toLong()?.let(onSeek)
+                draggingPosition = null
+            },
+            colors = androidx.compose.material3.SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = AccentGreen,
+                inactiveTrackColor = Color(0xFF555561)
+            )
+        )
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text(formatDuration(draggingPosition?.toLong() ?: positionMs), color = Color(0xFFBDBDCA))
+            Spacer(modifier = Modifier.weight(1f))
+            Text(formatDuration(durationMs), color = Color(0xFFBDBDCA))
+        }
+    }
+}
+
+private fun formatDuration(milliseconds: Long): String {
+    val seconds = (milliseconds / 1000).coerceAtLeast(0)
+    return "%d:%02d".format(seconds / 60, seconds % 60)
 }
 
 @Composable
