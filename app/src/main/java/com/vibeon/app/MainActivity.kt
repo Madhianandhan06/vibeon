@@ -414,7 +414,11 @@ private fun FeaturedHero(
                     Button(
                         onClick = { onFavorite(song) },
                         shape = CircleShape,
-                        modifier = Modifier.width(112.dp),
+                        modifier = Modifier.size(width = 112.dp, height = 48.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            horizontal = 8.dp,
+                            vertical = 0.dp
+                        ),
                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                             containerColor = Color.White,
                             contentColor = Color.Black
