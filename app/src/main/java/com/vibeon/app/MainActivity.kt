@@ -71,6 +71,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -265,17 +266,6 @@ private fun LibraryScreen(
                 FeaturedHero(it, onPlay, onFavorite, it.id in player.favoriteIds)
             }
         }
-        if (player.songs.size > 1) {
-            item { SectionTitle("Fresh in your library", "Recently added") }
-            item {
-                FeaturedRail(
-                    songs = player.songs.drop(1).take(8),
-                    favorites = player.favoriteIds,
-                    onPlay = onPlay,
-                    onFavorite = onFavorite
-                )
-            }
-        }
         item { SectionTitle("Your music", "${player.songs.size} songs") }
         items(player.songs, key = { it.id }) { song ->
             Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -374,7 +364,7 @@ private fun FeaturedHero(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .height(240.dp)
+            .aspectRatio(16f / 9f)
             .padding(horizontal = 16.dp),
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(containerColor = Color(0xFF24242D))
