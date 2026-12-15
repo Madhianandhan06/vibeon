@@ -30,6 +30,7 @@ data class PlayerUiState(
     val title: String = "",
     val artist: String = "",
     val coverUrl: String = "",
+    val currentSongId: String? = null,
     val songs: List<Song> = emptyList(),
     val favoriteIds: Set<String> = emptySet(),
     val genres: List<String> = listOf("All"),
@@ -149,6 +150,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 title = song.title,
                 artist = song.artist,
                 coverUrl = song.coverImageUrl.orEmpty(),
+                currentSongId = song.id,
                 nowPlayingOpen = true
             )
             playerController.playAt(readyController, index)
@@ -170,6 +172,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun seekTo(positionMs: Long) {
         val target = positionMs.coerceAtLeast(0L)
+        controller?.seekTo(target)
+        _uiState.value = _uiState.value.copy(positionMs = target)
+        savePlaybackState()
+    }
+
+    fun seekBy(deltaMs: Long) {
+        val target = ((controller?.currentPosition ?: _uiState.value.positionMs) + deltaMs)
+            .coerceIn(0L, _uiState.value.durationMs.coerceAtLeast(0L))
         controller?.seekTo(target)
         _uiState.value = _uiState.value.copy(positionMs = target)
         savePlaybackState()
@@ -326,6 +336,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             title = metadata.title?.toString().orEmpty().ifBlank { _uiState.value.title },
             artist = metadata.artist?.toString().orEmpty().ifBlank { _uiState.value.artist },
             coverUrl = metadata.artworkUri?.toString().orEmpty().ifBlank { _uiState.value.coverUrl },
+            currentSongId = controller.currentMediaItem?.mediaId ?: _uiState.value.currentSongId,
             positionMs = controller.currentPosition.coerceAtLeast(0L),
             durationMs = controller.duration.takeIf { it > 0L } ?: _uiState.value.durationMs,
             shuffleEnabled = controller.shuffleModeEnabled,

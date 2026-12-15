@@ -7,6 +7,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,12 +45,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
@@ -104,6 +108,7 @@ class MainActivity : ComponentActivity() {
                         onShuffle = playerViewModel::toggleShuffle,
                         onRepeat = playerViewModel::cycleRepeatMode,
                         onSeek = playerViewModel::seekTo,
+                        onSeekBy = playerViewModel::seekBy,
                         onNavigate = { screen ->
                             playerViewModel.openNowPlaying(false)
                             playerViewModel.selectScreen(screen)
@@ -121,6 +126,7 @@ class MainActivity : ComponentActivity() {
                                         onToggle = playerViewModel::togglePlayback,
                                         onNext = playerViewModel::next,
                                         onPrevious = playerViewModel::previous,
+                                        onFavorite = playerViewModel::toggleFavorite,
                                         onOpen = { playerViewModel.openNowPlaying(true) }
                                     )
                                 }
@@ -583,13 +589,16 @@ private fun SongCard(
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun MiniPlayer(
     state: com.vibeon.app.ui.PlayerUiState,
     onToggle: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
+    onFavorite: (Song) -> Unit,
     onOpen: () -> Unit
 ) {
+    val song = state.catalogSongs.firstOrNull { it.id == state.currentSongId }
     Surface(
         onClick = onOpen,
         color = Color(0xFF24242D),
@@ -613,7 +622,23 @@ private fun MiniPlayer(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(state.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                Text(state.artist, color = Color(0xFFBDBDCA), maxLines = 1)
+                Text(
+                    text = state.artist,
+                    color = Color(0xFFBDBDCA),
+                    maxLines = 1,
+                    modifier = Modifier.basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        initialDelayMillis = 900
+                    )
+                )
+            }
+            if (song != null) {
+                IconButtonCompact(
+                    Icons.Filled.Favorite,
+                    "Favorite",
+                    { onFavorite(song) },
+                    tint = if (song.id in state.favoriteIds) AccentGreen else Color.White
+                )
             }
             IconButtonCompact(Icons.Filled.SkipPrevious, "Previous", onPrevious)
             Box(
@@ -645,10 +670,11 @@ private fun TextButtonCompact(label: String, onClick: () -> Unit) {
 private fun IconButtonCompact(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     description: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    tint: Color = Color.White
 ) {
     androidx.compose.material3.IconButton(onClick = onClick) {
-        Icon(icon, description, tint = Color.White)
+        Icon(icon, description, tint = tint)
     }
 }
 
@@ -662,10 +688,11 @@ private fun FullScreenPlayer(
     onShuffle: () -> Unit,
     onRepeat: () -> Unit,
     onSeek: (Long) -> Unit,
+    onSeekBy: (Long) -> Unit,
     onNavigate: (AppScreen) -> Unit,
     onFavorite: (Song) -> Unit
 ) {
-    val song = state.catalogSongs.firstOrNull { it.title == state.title }
+    val song = state.catalogSongs.firstOrNull { it.id == state.currentSongId }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -709,7 +736,30 @@ private fun FullScreenPlayer(
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFFFFFFFF)
             )
-            Text(state.artist, color = Color(0xFFC4C4CF))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = state.artist,
+                    color = Color(0xFFC4C4CF),
+                    maxLines = 1,
+                    modifier = Modifier
+                        .weight(1f)
+                        .basicMarquee(
+                            iterations = Int.MAX_VALUE,
+                            initialDelayMillis = 900
+                        )
+                )
+                if (song != null) {
+                    IconButtonCompact(
+                        Icons.Filled.Favorite,
+                        "Favorite",
+                        { onFavorite(song) },
+                        tint = if (song.id in state.favoriteIds) AccentGreen else Color.White
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(18.dp))
             PlayerProgress(
                 positionMs = state.positionMs,
@@ -722,7 +772,17 @@ private fun FullScreenPlayer(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButtonCompact(Icons.Filled.Shuffle, "Shuffle", onShuffle)
+                IconButtonCompact(
+                    Icons.Filled.Shuffle,
+                    "Shuffle",
+                    onShuffle,
+                    tint = if (state.shuffleEnabled) AccentGreen else Color.White
+                )
+                IconButtonCompact(
+                    Icons.Filled.Replay10,
+                    "Back 10 seconds",
+                    { onSeekBy(-10_000L) }
+                )
                 IconButtonCompact(Icons.Filled.SkipPrevious, "Previous", onPrevious)
                 Box(
                     modifier = Modifier
@@ -739,22 +799,16 @@ private fun FullScreenPlayer(
                 }
                 IconButtonCompact(Icons.Filled.SkipNext, "Next", onNext)
                 IconButtonCompact(
+                    Icons.Filled.Forward10,
+                    "Forward 10 seconds",
+                    { onSeekBy(10_000L) }
+                )
+                IconButtonCompact(
                     if (state.repeatMode == RepeatMode.One) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
                     "Repeat",
-                    onRepeat
+                    onRepeat,
+                    tint = if (state.repeatMode == RepeatMode.Off) Color.White else AccentGreen
                 )
-            }
-            if (song != null) {
-                Spacer(modifier = Modifier.height(16.dp))
-                OutlinedButton(onClick = { onFavorite(song) }) {
-                    Icon(
-                        Icons.Filled.Favorite,
-                        "Favorite",
-                        tint = if (song.id in state.favoriteIds) AccentGreen else Color.White
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Favorite", color = Color(0xFFF7F7FA))
-                }
             }
             Spacer(modifier = Modifier.height(24.dp))
             NavigationBar(
