@@ -88,7 +88,10 @@ function streamObject(songModel, storageService, keyName, contentName) {
       if (object.etag) {
         res.setHeader("ETag", object.etag);
       }
-      res.setHeader("Cache-Control", "public, max-age=86400");
+      res.setHeader(
+        "Cache-Control",
+        "public, max-age=31536000, immutable, stale-while-revalidate=86400"
+      );
       res.status(object.contentRange ? 206 : 200);
       object.body.pipe(res);
     } catch (error) {

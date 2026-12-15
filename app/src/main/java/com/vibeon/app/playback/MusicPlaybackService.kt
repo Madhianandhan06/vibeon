@@ -9,14 +9,19 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.vibeon.app.MainActivity
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
+import java.io.File
 
 class MusicPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
+    private var mediaCache: SimpleCache? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -29,20 +34,29 @@ class MusicPlaybackService : MediaSessionService() {
             .build()
         val httpDataSourceFactory = OkHttpDataSource.Factory(httpClient)
             .setUserAgent("VibeonAndroid/1.0")
+        val cache = SimpleCache(
+            File(cacheDir, "audio-cache"),
+            LeastRecentlyUsedCacheEvictor(256 * 1024 * 1024L)
+        )
+        mediaCache = cache
+        val cachedDataSourceFactory = CacheDataSource.Factory()
+            .setCache(cache)
+            .setUpstreamDataSourceFactory(httpDataSourceFactory)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                15_000,
-                60_000,
+                8_000,
+                36_000,
                 2_500,
-                5_000
+                3_000
             )
             .build()
 
         val player = ExoPlayer.Builder(
             this,
             DefaultRenderersFactory(this),
-            DefaultMediaSourceFactory(this).setDataSourceFactory(httpDataSourceFactory)
+            DefaultMediaSourceFactory(this).setDataSourceFactory(cachedDataSourceFactory)
         )
             .setLoadControl(loadControl)
             .setAudioAttributes(
@@ -77,6 +91,8 @@ class MusicPlaybackService : MediaSessionService() {
             release()
         }
         mediaSession = null
+        mediaCache?.release()
+        mediaCache = null
         super.onDestroy()
     }
 }

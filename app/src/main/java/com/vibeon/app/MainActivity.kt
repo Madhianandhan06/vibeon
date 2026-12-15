@@ -621,7 +621,15 @@ private fun MiniPlayer(
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(state.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(
+                    text = state.title,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier.basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        initialDelayMillis = 900
+                    )
+                )
                 Text(
                     text = state.artist,
                     color = Color(0xFFBDBDCA),
@@ -730,19 +738,15 @@ private fun FullScreenPlayer(
                 contentScale = ContentScale.Crop
             )
             Spacer(modifier = Modifier.height(28.dp))
-            Text(
-                state.title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFFFFFFFF)
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = state.artist,
-                    color = Color(0xFFC4C4CF),
+                    text = state.title,
+                    color = Color(0xFFFFFFFF),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     modifier = Modifier
                         .weight(1f)
@@ -750,6 +754,12 @@ private fun FullScreenPlayer(
                             iterations = Int.MAX_VALUE,
                             initialDelayMillis = 900
                         )
+                )
+                IconButtonCompact(
+                    if (state.repeatMode == RepeatMode.One) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                    "Repeat",
+                    onRepeat,
+                    tint = if (state.repeatMode == RepeatMode.Off) Color.White else AccentGreen
                 )
                 if (song != null) {
                     IconButtonCompact(
@@ -760,6 +770,17 @@ private fun FullScreenPlayer(
                     )
                 }
             }
+            Text(
+                text = state.artist,
+                color = Color(0xFFC4C4CF),
+                maxLines = 1,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        initialDelayMillis = 900
+                    )
+            )
             Spacer(modifier = Modifier.height(18.dp))
             PlayerProgress(
                 positionMs = state.positionMs,
@@ -802,12 +823,6 @@ private fun FullScreenPlayer(
                     Icons.Filled.Forward10,
                     "Forward 10 seconds",
                     { onSeekBy(10_000L) }
-                )
-                IconButtonCompact(
-                    if (state.repeatMode == RepeatMode.One) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                    "Repeat",
-                    onRepeat,
-                    tint = if (state.repeatMode == RepeatMode.Off) Color.White else AccentGreen
                 )
             }
             Spacer(modifier = Modifier.height(24.dp))
