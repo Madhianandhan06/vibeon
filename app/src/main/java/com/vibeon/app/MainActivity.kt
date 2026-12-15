@@ -131,8 +131,6 @@ class MainActivity : ComponentActivity() {
                                     MiniPlayer(
                                         state = player,
                                         onToggle = playerViewModel::togglePlayback,
-                                        onNext = playerViewModel::next,
-                                        onPrevious = playerViewModel::previous,
                                         onFavorite = playerViewModel::toggleFavorite,
                                         onSwipePrevious = playerViewModel::previous,
                                         onSwipeNext = playerViewModel::next,
@@ -602,8 +600,6 @@ private fun SongCard(
 private fun MiniPlayer(
     state: com.vibeon.app.ui.PlayerUiState,
     onToggle: () -> Unit,
-    onNext: () -> Unit,
-    onPrevious: () -> Unit,
     onFavorite: (Song) -> Unit,
     onSwipePrevious: () -> Unit,
     onSwipeNext: () -> Unit,
@@ -677,7 +673,6 @@ private fun MiniPlayer(
                     tint = if (song.id in state.favoriteIds) AccentGreen else Color.White
                 )
             }
-            IconButtonCompact(Icons.Filled.SkipPrevious, "Previous", onPrevious)
             Box(
                 modifier = Modifier
                     .size(40.dp)
@@ -691,7 +686,6 @@ private fun MiniPlayer(
                     onToggle
                 )
             }
-            IconButtonCompact(Icons.Filled.SkipNext, "Next", onNext)
         }
     }
 }
