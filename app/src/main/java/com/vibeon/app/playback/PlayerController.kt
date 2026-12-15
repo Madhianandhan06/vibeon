@@ -38,6 +38,7 @@ class PlayerController(context: Context) {
         controller: MediaController,
         songs: List<Song>,
         startIndex: Int = 0,
+        startPositionMs: Long = 0L,
         playImmediately: Boolean = false
     ) {
         if (songs.isEmpty()) {
@@ -55,7 +56,7 @@ class PlayerController(context: Context) {
             if (shouldPreservePlayback) currentIndex
             else startIndex.coerceIn(0, items.lastIndex)
         val targetPosition =
-            if (shouldPreservePlayback) controller.currentPosition else 0L
+            if (shouldPreservePlayback) controller.currentPosition else startPositionMs
         val wasPlaying = controller.isPlaying
 
         val currentIds = List(controller.mediaItemCount) { index ->
@@ -78,12 +79,30 @@ class PlayerController(context: Context) {
         controller.play()
     }
 
-    fun setShuffle(controller: MediaController, enabled: Boolean) {
-        controller.shuffleModeEnabled = enabled
-    }
+    fun setShuffle(
+        controller: MediaController,
+        songs: List<Song>,
+        enabled: Boolean
+    ) {
+        if (songs.isEmpty()) return
 
-    fun setRepeatMode(controller: MediaController, mode: Int) {
-        controller.repeatMode = mode
+        val currentId = controller.currentMediaItem?.mediaId
+        val currentPosition = controller.currentPosition
+        val wasPlaying = controller.isPlaying
+        val orderedItems = songs.map(::toMediaItem)
+        val shuffledItems = if (enabled) {
+            val current = orderedItems.firstOrNull { it.mediaId == currentId }
+            val remaining = orderedItems.filterNot { it.mediaId == currentId }.shuffled()
+            if (current != null) listOf(current) + remaining else remaining
+        } else {
+            orderedItems
+        }
+        val targetIndex = shuffledItems.indexOfFirst { it.mediaId == currentId }.coerceAtLeast(0)
+
+        controller.setMediaItems(shuffledItems, targetIndex, currentPosition)
+        controller.shuffleModeEnabled = enabled
+        controller.prepare()
+        if (wasPlaying) controller.play()
     }
 
     fun release() {
