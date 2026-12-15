@@ -37,6 +37,7 @@ data class PlayerUiState(
     val favoriteIds: Set<String> = emptySet(),
     val genres: List<String> = listOf("All"),
     val catalogSongs: List<Song> = emptyList(),
+    val featuredSong: Song? = null,
     val selectedGenre: String = "All",
     val searchGenre: String = "All",
     val searchSort: SearchSort = SearchSort.Relevance,
@@ -290,6 +291,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     isLoading = false,
                     songs = songs,
                     catalogSongs = songs,
+                    featuredSong = songs.randomOrNull(),
                     genres = genres
                 )
                 applyLocalFilters()

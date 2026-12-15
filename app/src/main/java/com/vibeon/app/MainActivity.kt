@@ -176,7 +176,6 @@ class MainActivity : ComponentActivity() {
                                     player = player,
                                     onPlay = playerViewModel::play,
                                     onFavorite = playerViewModel::toggleFavorite,
-                                    onGenre = playerViewModel::selectGenre,
                                     onRetry = playerViewModel::retry
                                 )
                                 AppScreen.Search -> SearchScreen(
@@ -244,7 +243,6 @@ private fun LibraryScreen(
     player: com.vibeon.app.ui.PlayerUiState,
     onPlay: (Song) -> Unit,
     onFavorite: (Song) -> Unit,
-    onGenre: (String) -> Unit,
     onRetry: () -> Unit
 ) {
     if (player.isLoading) {
@@ -262,9 +260,8 @@ private fun LibraryScreen(
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 20.dp)
     ) {
-        item { GenreRow(player.genres, player.selectedGenre, onGenre) }
         item {
-            player.songs.firstOrNull()?.let {
+            player.featuredSong?.let {
                 FeaturedHero(it, onPlay, onFavorite, it.id in player.favoriteIds)
             }
         }
@@ -403,7 +400,6 @@ private fun FeaturedHero(
                     .align(Alignment.BottomStart)
                     .padding(20.dp)
             ) {
-                Text("FEATURED", color = AccentGreen, fontWeight = FontWeight.Bold)
                 Text(
                     song.title,
                     style = MaterialTheme.typography.headlineSmall,
@@ -419,9 +415,13 @@ private fun FeaturedHero(
                     ) {
                         Text("▶  Play")
                     }
-                    OutlinedButton(
+                    Button(
                         onClick = { onFavorite(song) },
-                        shape = CircleShape
+                        shape = CircleShape,
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = Color.White,
+                            contentColor = Color.Black
+                        )
                     ) {
                         Text(if (favorite) "♥ Saved" else "♡ Save")
                     }
