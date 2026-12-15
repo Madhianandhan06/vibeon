@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.Image
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -71,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -256,7 +258,7 @@ private fun LibraryScreen(
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 20.dp)
     ) {
-        item { Header("Good evening", "Made for your mood") }
+        item { Header("Good evening", "Your sound. Your mood. Your moment.") }
         item { GenreRow(player.genres, player.selectedGenre, onGenre) }
         item {
             player.songs.firstOrNull()?.let {
@@ -345,28 +347,17 @@ private fun Header(title: String, subtitle: String) {
             .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
+        Image(
+            painter = painterResource(R.drawable.vibeon_logo),
+            contentDescription = "Vibeon",
             modifier = Modifier
                 .size(42.dp)
                 .clip(CircleShape)
-                .background(AccentGreen),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("V", fontWeight = FontWeight.Black, color = Color.Black)
-        }
+        )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFBDBDCA))
-        }
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(Color(0xFF343443)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("M", fontWeight = FontWeight.Bold)
         }
     }
 }
