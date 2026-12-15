@@ -4,11 +4,13 @@ import android.Manifest
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,6 +71,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -97,6 +100,10 @@ class MainActivity : ComponentActivity() {
             VibeonTheme {
                 val playerViewModel: PlayerViewModel = viewModel()
                 val player by playerViewModel.uiState.collectAsState()
+
+                BackHandler(enabled = player.nowPlayingOpen) {
+                    playerViewModel.openNowPlaying(false)
+                }
 
                 if (player.nowPlayingOpen) {
                     FullScreenPlayer(
@@ -127,6 +134,8 @@ class MainActivity : ComponentActivity() {
                                         onNext = playerViewModel::next,
                                         onPrevious = playerViewModel::previous,
                                         onFavorite = playerViewModel::toggleFavorite,
+                                        onSwipePrevious = playerViewModel::previous,
+                                        onSwipeNext = playerViewModel::next,
                                         onOpen = { playerViewModel.openNowPlaying(true) }
                                     )
                                 }
@@ -596,9 +605,12 @@ private fun MiniPlayer(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onFavorite: (Song) -> Unit,
+    onSwipePrevious: () -> Unit,
+    onSwipeNext: () -> Unit,
     onOpen: () -> Unit
 ) {
     val song = state.catalogSongs.firstOrNull { it.id == state.currentSongId }
+    var dragDistance by remember { mutableStateOf(0f) }
     Surface(
         onClick = onOpen,
         color = Color(0xFF24242D),
@@ -608,7 +620,24 @@ private fun MiniPlayer(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onHorizontalDrag = { _, delta ->
+                            dragDistance += delta
+                        },
+                        onDragEnd = {
+                            when {
+                                dragDistance > 80f -> onSwipePrevious()
+                                dragDistance < -80f -> onSwipeNext()
+                            }
+                            dragDistance = 0f
+                        },
+                        onDragCancel = {
+                            dragDistance = 0f
+                        }
+                    )
+                },
             verticalAlignment = Alignment.CenterVertically
         ) {
             AsyncImage(
@@ -755,12 +784,6 @@ private fun FullScreenPlayer(
                             initialDelayMillis = 900
                         )
                 )
-                IconButtonCompact(
-                    if (state.repeatMode == RepeatMode.One) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                    "Repeat",
-                    onRepeat,
-                    tint = if (state.repeatMode == RepeatMode.Off) Color.White else AccentGreen
-                )
                 if (song != null) {
                     IconButtonCompact(
                         Icons.Filled.Favorite,
@@ -823,6 +846,12 @@ private fun FullScreenPlayer(
                     Icons.Filled.Forward10,
                     "Forward 10 seconds",
                     { onSeekBy(10_000L) }
+                )
+                IconButtonCompact(
+                    if (state.repeatMode == RepeatMode.One) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                    "Repeat",
+                    onRepeat,
+                    tint = if (state.repeatMode == RepeatMode.Off) Color.White else AccentGreen
                 )
             }
             Spacer(modifier = Modifier.height(24.dp))

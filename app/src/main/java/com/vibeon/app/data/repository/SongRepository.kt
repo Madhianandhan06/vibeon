@@ -21,6 +21,9 @@ class SongRepository(
 
     private fun resolveMediaUrls(song: Song): Song =
         song.copy(
+            title = cleanMetadata(song.title),
+            artist = cleanMetadata(song.artist),
+            album = cleanMetadata(song.album),
             audioUrl = resolveUrl(song.audioUrl ?: song.playbackUrl),
             coverImageUrl = resolveUrl(song.coverImageUrl ?: song.coverUrl)
         )
@@ -39,3 +42,12 @@ class SongRepository(
         }
     }
 }
+
+internal fun cleanMetadata(value: String): String =
+    value
+        .replace(
+            Regex("""\s*(?:-|–|—|\|)\s*[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?:/[^\s]*)?\s*$""", RegexOption.IGNORE_CASE),
+            ""
+        )
+        .replace(Regex("""(?i)\b(?:masstamilan|tamilrockers|isasaimini|kuttyweb)\.com\b"""), "")
+        .trim()

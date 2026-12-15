@@ -10,6 +10,7 @@ import com.vibeon.app.data.api.ApiClient
 import com.vibeon.app.data.local.FavoritesStore
 import com.vibeon.app.data.model.Song
 import com.vibeon.app.data.repository.SongRepository
+import com.vibeon.app.data.repository.cleanMetadata
 import com.vibeon.app.playback.PlayerController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -59,9 +60,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         PlayerUiState(
             favoriteIds = favoritesStore.ids(),
             libraries = favoritesStore.libraries(),
-            title = savedPlayback.title,
-            artist = savedPlayback.artist,
+            title = cleanMetadata(savedPlayback.title),
+            artist = cleanMetadata(savedPlayback.artist),
             coverUrl = savedPlayback.coverUrl,
+            currentSongId = savedPlayback.songId,
             positionMs = savedPlayback.positionMs,
             shuffleEnabled = savedPlayback.shuffleEnabled,
             repeatMode = when (savedPlayback.repeatMode) {
