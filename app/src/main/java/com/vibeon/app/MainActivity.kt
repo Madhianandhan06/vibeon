@@ -373,7 +373,9 @@ private fun FeaturedHero(
             AsyncImage(
                 model = song.coverImageUrl,
                 contentDescription = song.title,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = 12.dp),
                 contentScale = ContentScale.Crop
             )
             Box(
