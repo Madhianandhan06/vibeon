@@ -189,7 +189,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
-
 private val AppScreen.label: String
     get() = when (this) {
         AppScreen.Home -> "Home"
