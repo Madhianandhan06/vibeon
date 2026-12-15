@@ -4,7 +4,6 @@ import android.Manifest
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -42,7 +41,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.Slider
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
@@ -68,12 +66,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.vibeon.app.data.model.Song
-import com.vibeon.app.ui.AdminViewModel
 import com.vibeon.app.ui.AppScreen
 import com.vibeon.app.ui.PlayerViewModel
 import com.vibeon.app.ui.RepeatMode
@@ -93,13 +89,10 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-
         setContent {
             VibeonTheme {
                 val playerViewModel: PlayerViewModel = viewModel()
-                val adminViewModel: AdminViewModel = viewModel()
                 val player by playerViewModel.uiState.collectAsState()
-                val admin by adminViewModel.uiState.collectAsState()
 
                 if (player.nowPlayingOpen) {
                     FullScreenPlayer(
@@ -188,11 +181,6 @@ class MainActivity : ComponentActivity() {
                                     onSelect = playerViewModel::selectLibrary,
                                     onToggleSong = playerViewModel::toggleLibrarySong
                                 )
-                                AppScreen.Admin -> AdminScreen(
-                                    state = admin,
-                                    viewModel = adminViewModel,
-                                    onUploaded = playerViewModel::refreshAfterAdminChange
-                                )
                             }
                         }
                     }
@@ -208,7 +196,6 @@ private val AppScreen.label: String
         AppScreen.Search -> "Search"
         AppScreen.Favorites -> "Favorites"
         AppScreen.Library -> "Library"
-        AppScreen.Admin -> "Admin"
     }
 
 private val AppScreen.icon
@@ -217,7 +204,6 @@ private val AppScreen.icon
         AppScreen.Search -> Icons.Filled.Search
         AppScreen.Favorites -> Icons.Filled.Favorite
         AppScreen.Library -> Icons.Filled.LibraryMusic
-        AppScreen.Admin -> Icons.Filled.AdminPanelSettings
     }
 
 @Composable
@@ -686,7 +672,7 @@ private fun FullScreenPlayer(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF34234D), Color(0xFF15151E), Color(0xFF09090D))
+                    listOf(Color(0xFF211D2D), Color(0xFF121218), Color(0xFF08080C))
                 )
             )
     ) {
@@ -699,7 +685,11 @@ private fun FullScreenPlayer(
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButtonCompact(Icons.Filled.Close, "Close", onDismiss)
                 Spacer(modifier = Modifier.weight(1f))
-                Text("NOW PLAYING", fontWeight = FontWeight.Bold)
+                Text(
+                    "NOW PLAYING",
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFF7F7FA)
+                )
                 Spacer(modifier = Modifier.weight(1f))
                 Spacer(modifier = Modifier.size(48.dp))
             }
@@ -714,8 +704,13 @@ private fun FullScreenPlayer(
                 contentScale = ContentScale.Crop
             )
             Spacer(modifier = Modifier.height(28.dp))
-            Text(state.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text(state.artist, color = Color(0xFFBDBDCA))
+            Text(
+                state.title,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFFFFFFF)
+            )
+            Text(state.artist, color = Color(0xFFC4C4CF))
             Spacer(modifier = Modifier.height(18.dp))
             PlayerProgress(
                 positionMs = state.positionMs,
@@ -759,7 +754,7 @@ private fun FullScreenPlayer(
                         tint = if (song.id in state.favoriteIds) AccentGreen else Color.White
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Favorite")
+                    Text("Favorite", color = Color(0xFFF7F7FA))
                 }
             }
             Spacer(modifier = Modifier.height(24.dp))
@@ -786,6 +781,7 @@ private fun FullScreenPlayer(
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun PlayerProgress(
     positionMs: Long,
     durationMs: Long,
@@ -807,13 +803,39 @@ private fun PlayerProgress(
                 draggingPosition = null
             },
             colors = androidx.compose.material3.SliderDefaults.colors(
-                thumbColor = Color.White,
+                thumbColor = Color(0xFFFFFFFF),
                 activeTrackColor = AccentGreen,
-                inactiveTrackColor = Color(0xFF41414A)
+                inactiveTrackColor = Color(0xFF4A4A55)
             ),
+            thumb = {
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                )
+            },
+            track = { sliderState ->
+                val fraction = sliderState.value.coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF4A4A55))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fraction)
+                            .height(5.dp)
+                            .clip(CircleShape)
+                            .background(AccentGreen)
+                    )
+                }
+            },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(24.dp)
+                .height(32.dp)
         )
         Row(
             modifier = Modifier
@@ -822,13 +844,13 @@ private fun PlayerProgress(
         ) {
             Text(
                 formatDuration(draggingPosition?.toLong() ?: positionMs),
-                color = Color(0xFFAAAAB5),
+                color = Color(0xFFC4C4CF),
                 style = MaterialTheme.typography.labelMedium
             )
             Spacer(modifier = Modifier.weight(1f))
             Text(
                 formatDuration(durationMs),
-                color = Color(0xFFAAAAB5),
+                color = Color(0xFFC4C4CF),
                 style = MaterialTheme.typography.labelMedium
             )
         }
@@ -968,121 +990,3 @@ private fun LibraryScreenView(
     }
 }
 
-@Composable
-private fun AdminScreen(
-    state: com.vibeon.app.ui.AdminUiState,
-    viewModel: AdminViewModel,
-    onUploaded: () -> Unit
-) {
-    if (!state.isLoggedIn) {
-        AdminLogin(state, viewModel)
-        return
-    }
-
-    var title by remember { mutableStateOf("") }
-    var artist by remember { mutableStateOf("") }
-    var album by remember { mutableStateOf("") }
-    var genre by remember { mutableStateOf("") }
-    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
-        viewModel.selectAudio(it)
-    }
-    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
-        viewModel.selectCover(it)
-    }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item { Header("Upload music", "Add a song to Backblaze B2") }
-        item { AdminField(title, { title = it }, "Title") }
-        item { AdminField(artist, { artist = it }, "Artist") }
-        item { AdminField(album, { album = it }, "Album") }
-        item { AdminField(genre, { genre = it }, "Genre") }
-        item {
-            OutlinedButton(
-                onClick = { audioPicker.launch("audio/*") },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(state.audioName.ifBlank { "Choose audio file" }) }
-        }
-        item {
-            OutlinedButton(
-                onClick = { coverPicker.launch("image/*") },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(state.coverName.ifBlank { "Choose cover image" }) }
-        }
-        item {
-            Button(
-                onClick = {
-                    viewModel.upload(title, artist, album, genre, onUploaded)
-                },
-                enabled = !state.isBusy,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(if (state.isBusy) "Uploading…" else "Upload to B2") }
-        }
-        item {
-            OutlinedButton(
-                onClick = viewModel::logout,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Sign out") }
-        }
-        item { StatusMessage(state.message, state.error) }
-    }
-}
-
-@Composable
-private fun AdminLogin(
-    state: com.vibeon.app.ui.AdminUiState,
-    viewModel: AdminViewModel
-) {
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text("Admin access", style = MaterialTheme.typography.headlineLarge)
-        Spacer(modifier = Modifier.height(20.dp))
-        AdminField(email, { email = it }, "Admin email")
-        Spacer(modifier = Modifier.height(12.dp))
-        OutlinedTextField(
-            value = password,
-            onValueChange = { password = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Password") },
-            visualTransformation = PasswordVisualTransformation(),
-            singleLine = true
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        Button(
-            onClick = { viewModel.login(email, password) },
-            enabled = !state.isBusy,
-            modifier = Modifier.fillMaxWidth()
-        ) { Text(if (state.isBusy) "Signing in…" else "Sign in") }
-        StatusMessage(state.message, state.error)
-    }
-}
-
-@Composable
-private fun AdminField(value: String, onValueChange: (String) -> Unit, label: String) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text(label) },
-        singleLine = true
-    )
-}
-
-@Composable
-private fun StatusMessage(message: String?, error: String?) {
-    if (message != null) {
-        Text(message, color = Color(0xFF81C784))
-    }
-    if (error != null) {
-        Text(error, color = Color(0xFFFF8A80))
-    }
-}

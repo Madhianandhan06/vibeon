@@ -17,8 +17,6 @@ class FavoritesStore(context: Context) {
         return updated
     }
 
-    fun token(): String? = preferences.getString(KEY_TOKEN, null)
-
     fun libraries(): Map<String, Set<String>> =
         preferences.all
             .filterKeys { it.startsWith(LIBRARY_PREFIX) }
@@ -45,18 +43,8 @@ class FavoritesStore(context: Context) {
         return updated
     }
 
-    fun saveToken(token: String?) {
-        preferences.edit().putString(KEY_TOKEN, token).apply()
-        ApiTokenProvider.token = token
-    }
-
     companion object {
         private const val KEY_FAVORITES = "favorite_song_ids"
-        private const val KEY_TOKEN = "admin_token"
         private const val LIBRARY_PREFIX = "library:"
     }
-}
-
-object ApiTokenProvider {
-    var token: String? = null
 }

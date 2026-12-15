@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
-enum class AppScreen { Home, Search, Favorites, Library, Admin }
+enum class AppScreen { Home, Search, Favorites, Library }
 
 enum class RepeatMode { Off, All, One }
 
@@ -77,7 +77,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     init {
-        ApiClient.setAuthToken(favoritesStore.token())
         playerController.bind(
             onReady = { readyController ->
                 controller = readyController
@@ -201,10 +200,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun retry() {
-        loadSongs()
-    }
-
-    fun refreshAfterAdminChange() {
         loadSongs()
     }
 
