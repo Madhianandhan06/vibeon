@@ -364,7 +364,7 @@ private fun FeaturedHero(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(16f / 9f)
+            .aspectRatio(4f / 3f)
             .padding(horizontal = 16.dp),
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(containerColor = Color(0xFF24242D))
@@ -381,7 +381,7 @@ private fun FeaturedHero(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.Transparent, Color(0xE5121218))
+                            listOf(Color.Transparent, Color(0xB5121218), Color(0xF5121218))
                         )
                     )
             )
@@ -394,9 +394,15 @@ private fun FeaturedHero(
                     song.title,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Black,
-                    maxLines = 1
+                    maxLines = 2,
+                    minLines = 2
                 )
-                Text("${song.artist} • ${song.genre}", color = Color(0xFFE2E2EA))
+                Text(
+                    "${song.artist} • ${song.genre}",
+                    color = Color(0xFFE2E2EA),
+                    maxLines = 2,
+                    minLines = 2
+                )
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
