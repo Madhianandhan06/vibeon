@@ -32,6 +32,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,6 +60,7 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.runtime.Composable
@@ -118,6 +121,7 @@ class MainActivity : ComponentActivity() {
                         onRepeat = playerViewModel::cycleRepeatMode,
                         onSeek = playerViewModel::seekTo,
                         onSeekBy = playerViewModel::seekBy,
+                        onSleepTimer = playerViewModel::setSleepTimer,
                         onNavigate = { screen ->
                             playerViewModel.openNowPlaying(false)
                             playerViewModel.selectScreen(screen)
@@ -258,7 +262,6 @@ private fun LibraryScreen(
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 20.dp)
     ) {
-        item { Header("Good evening", "Your sound. Your mood. Your moment.") }
         item { GenreRow(player.genres, player.selectedGenre, onGenre) }
         item {
             player.songs.firstOrNull()?.let {
@@ -716,10 +719,12 @@ private fun FullScreenPlayer(
     onRepeat: () -> Unit,
     onSeek: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
+    onSleepTimer: (Int?) -> Unit,
     onNavigate: (AppScreen) -> Unit,
     onFavorite: (Song) -> Unit
 ) {
     val song = state.catalogSongs.firstOrNull { it.id == state.currentSongId }
+    var timerMenuExpanded by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -744,7 +749,41 @@ private fun FullScreenPlayer(
                     color = Color(0xFFF7F7FA)
                 )
                 Spacer(modifier = Modifier.weight(1f))
-                Spacer(modifier = Modifier.size(48.dp))
+                Box {
+                    IconButtonCompact(
+                        Icons.Filled.Timer,
+                        "Sleep timer",
+                        { timerMenuExpanded = true },
+                        tint = if (state.sleepTimerRemainingMs != null) AccentGreen else Color.White
+                    )
+                    DropdownMenu(
+                        expanded = timerMenuExpanded,
+                        onDismissRequest = { timerMenuExpanded = false },
+                        containerColor = Color(0xFF25252F)
+                    ) {
+                        listOf(10, 20, 30, 45, 60).forEach { minutes ->
+                            DropdownMenuItem(
+                                text = { Text("$minutes minutes", color = Color.White) },
+                                onClick = {
+                                    onSleepTimer(minutes)
+                                    timerMenuExpanded = false
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    if (state.sleepTimerRemainingMs == null) "Timer off" else "Cancel timer",
+                                    color = if (state.sleepTimerRemainingMs == null) Color(0xFFAAAAB5) else Color(0xFFFF6B6B)
+                                )
+                            },
+                            onClick = {
+                                onSleepTimer(null)
+                                timerMenuExpanded = false
+                            }
+                        )
+                    }
+                }
             }
             Spacer(modifier = Modifier.height(30.dp))
             AsyncImage(

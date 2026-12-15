@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.Job
 
 enum class AppScreen { Home, Search, Favorites, Library }
 
@@ -46,6 +47,7 @@ data class PlayerUiState(
     val repeatMode: RepeatMode = RepeatMode.Off,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    val sleepTimerRemainingMs: Long? = null,
     val libraries: Map<String, Set<String>> = emptyMap(),
     val selectedLibrary: String? = null,
     val error: String? = null
@@ -77,6 +79,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private var controller: MediaController? = null
     private var lastPersistedPositionMs = savedPlayback.positionMs
+    private var sleepTimerJob: Job? = null
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _uiState.value = _uiState.value.copy(isPlaying = isPlaying)
@@ -185,6 +188,28 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         controller?.seekTo(target)
         _uiState.value = _uiState.value.copy(positionMs = target)
         savePlaybackState()
+    }
+
+    fun setSleepTimer(minutes: Int?) {
+        sleepTimerJob?.cancel()
+        if (minutes == null) {
+            _uiState.value = _uiState.value.copy(sleepTimerRemainingMs = null)
+            return
+        }
+
+        val endAt = System.currentTimeMillis() + minutes * 60_000L
+        sleepTimerJob = viewModelScope.launch {
+            while (isActive) {
+                val remaining = (endAt - System.currentTimeMillis()).coerceAtLeast(0L)
+                _uiState.value = _uiState.value.copy(sleepTimerRemainingMs = remaining)
+                if (remaining == 0L) {
+                    controller?.pause()
+                    _uiState.value = _uiState.value.copy(sleepTimerRemainingMs = null)
+                    break
+                }
+                delay(1_000)
+            }
+        }
     }
 
     fun toggleShuffle() {
@@ -368,6 +393,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
+        sleepTimerJob?.cancel()
         controller?.removeListener(playerListener)
         playerController.release()
         super.onCleared()
