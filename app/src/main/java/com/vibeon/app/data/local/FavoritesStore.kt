@@ -19,6 +19,32 @@ class FavoritesStore(context: Context) {
 
     fun token(): String? = preferences.getString(KEY_TOKEN, null)
 
+    fun libraries(): Map<String, Set<String>> =
+        preferences.all
+            .filterKeys { it.startsWith(LIBRARY_PREFIX) }
+            .mapValues { (_, value) ->
+                (value as? Set<*>)?.filterIsInstance<String>()?.toSet().orEmpty()
+            }
+            .mapKeys { (key, _) -> key.removePrefix(LIBRARY_PREFIX) }
+
+    fun createLibrary(name: String): Map<String, Set<String>> {
+        val updated = libraries().toMutableMap()
+        updated.putIfAbsent(name, emptySet())
+        preferences.edit()
+            .putStringSet("$LIBRARY_PREFIX$name", updated.getValue(name))
+            .apply()
+        return updated
+    }
+
+    fun toggleLibrarySong(library: String, songId: String): Map<String, Set<String>> {
+        val updated = libraries().toMutableMap()
+        val ids = updated.getOrDefault(library, emptySet()).toMutableSet()
+        if (!ids.add(songId)) ids.remove(songId)
+        updated[library] = ids
+        preferences.edit().putStringSet("$LIBRARY_PREFIX$library", ids).apply()
+        return updated
+    }
+
     fun saveToken(token: String?) {
         preferences.edit().putString(KEY_TOKEN, token).apply()
         ApiTokenProvider.token = token
@@ -27,6 +53,7 @@ class FavoritesStore(context: Context) {
     companion object {
         private const val KEY_FAVORITES = "favorite_song_ids"
         private const val KEY_TOKEN = "admin_token"
+        private const val LIBRARY_PREFIX = "library:"
     }
 }
 

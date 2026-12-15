@@ -58,6 +58,14 @@ class PlayerController(context: Context) {
         controller.play()
     }
 
+    fun setShuffle(controller: MediaController, enabled: Boolean) {
+        controller.shuffleModeEnabled = enabled
+    }
+
+    fun setRepeatMode(controller: MediaController, mode: Int) {
+        controller.repeatMode = mode
+    }
+
     fun release() {
         released = true
         MediaController.releaseFuture(controllerFuture)

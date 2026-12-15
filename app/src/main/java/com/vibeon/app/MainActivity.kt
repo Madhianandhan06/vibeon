@@ -30,6 +30,9 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
@@ -37,6 +40,21 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -58,6 +76,8 @@ import com.vibeon.app.data.model.Song
 import com.vibeon.app.ui.AdminViewModel
 import com.vibeon.app.ui.AppScreen
 import com.vibeon.app.ui.PlayerViewModel
+import com.vibeon.app.ui.RepeatMode
+import com.vibeon.app.ui.SearchSort
 
 private val Purple = Color(0xFF7C4DFF)
 private val DeepPurple = Color(0xFF26144F)
@@ -90,7 +110,8 @@ class MainActivity : ComponentActivity() {
                                     state = player,
                                     onToggle = playerViewModel::togglePlayback,
                                     onNext = playerViewModel::next,
-                                    onPrevious = playerViewModel::previous
+                                    onPrevious = playerViewModel::previous,
+                                    onOpen = { playerViewModel.openNowPlaying(true) }
                                 )
                             }
                             NavigationBar(containerColor = Color(0xFF1E1E29)) {
@@ -98,7 +119,12 @@ class MainActivity : ComponentActivity() {
                                     NavigationBarItem(
                                         selected = player.selectedScreen == screen,
                                         onClick = { playerViewModel.selectScreen(screen) },
-                                        icon = { Text(screen.label.first().toString()) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = screen.icon,
+                                                contentDescription = screen.label
+                                            )
+                                        },
                                         label = { Text(screen.label) }
                                     )
                                 }
@@ -127,6 +153,8 @@ class MainActivity : ComponentActivity() {
                             AppScreen.Search -> SearchScreen(
                                 player = player,
                                 onQuery = playerViewModel::setQuery,
+                                onGenre = playerViewModel::selectSearchGenre,
+                                onSort = playerViewModel::selectSearchSort,
                                 onPlay = playerViewModel::play,
                                 onFavorite = playerViewModel::toggleFavorite
                             )
@@ -135,12 +163,32 @@ class MainActivity : ComponentActivity() {
                                 onPlay = playerViewModel::play,
                                 onFavorite = playerViewModel::toggleFavorite
                             )
+                            AppScreen.Library -> LibraryScreenView(
+                                player = player,
+                                onPlay = playerViewModel::play,
+                                onFavorite = playerViewModel::toggleFavorite,
+                                onCreate = playerViewModel::createLibrary,
+                                onSelect = playerViewModel::selectLibrary,
+                                onToggleSong = playerViewModel::toggleLibrarySong
+                            )
                             AppScreen.Admin -> AdminScreen(
                                 state = admin,
                                 viewModel = adminViewModel,
                                 onUploaded = playerViewModel::refreshAfterAdminChange
                             )
                         }
+                    }
+                    if (player.nowPlayingOpen) {
+                        NowPlayingSheet(
+                            state = player,
+                            onDismiss = { playerViewModel.openNowPlaying(false) },
+                            onToggle = playerViewModel::togglePlayback,
+                            onNext = playerViewModel::next,
+                            onPrevious = playerViewModel::previous,
+                            onShuffle = playerViewModel::toggleShuffle,
+                            onRepeat = playerViewModel::cycleRepeatMode,
+                            onFavorite = playerViewModel::toggleFavorite
+                        )
                     }
                 }
             }
@@ -153,7 +201,17 @@ private val AppScreen.label: String
         AppScreen.Home -> "Home"
         AppScreen.Search -> "Search"
         AppScreen.Favorites -> "Favorites"
+        AppScreen.Library -> "Library"
         AppScreen.Admin -> "Admin"
+    }
+
+private val AppScreen.icon
+    get() = when (this) {
+        AppScreen.Home -> Icons.Filled.Home
+        AppScreen.Search -> Icons.Filled.Search
+        AppScreen.Favorites -> Icons.Filled.Favorite
+        AppScreen.Library -> Icons.Filled.LibraryMusic
+        AppScreen.Admin -> Icons.Filled.AdminPanelSettings
     }
 
 @Composable
@@ -225,6 +283,8 @@ private fun LibraryScreen(
 private fun SearchScreen(
     player: com.vibeon.app.ui.PlayerUiState,
     onQuery: (String) -> Unit,
+    onGenre: (String) -> Unit,
+    onSort: (SearchSort) -> Unit,
     onPlay: (Song) -> Unit,
     onFavorite: (Song) -> Unit
 ) {
@@ -239,6 +299,19 @@ private fun SearchScreen(
             placeholder = { Text("Search your library") },
             singleLine = true
         )
+        GenreRow(player.genres, player.searchGenre, onGenre)
+        LazyRow(
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(SearchSort.entries) { sort ->
+                FilterChip(
+                    selected = player.searchSort == sort,
+                    onClick = { onSort(sort) },
+                    label = { Text(sort.name) }
+                )
+            }
+        }
         ContentList(player, onPlay, onFavorite, {})
     }
 }
@@ -523,9 +596,11 @@ private fun MiniPlayer(
     state: com.vibeon.app.ui.PlayerUiState,
     onToggle: () -> Unit,
     onNext: () -> Unit,
-    onPrevious: () -> Unit
+    onPrevious: () -> Unit,
+    onOpen: () -> Unit
 ) {
     Surface(
+        onClick = onOpen,
         color = Color(0xFF24242D),
         tonalElevation = 12.dp,
         shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
@@ -549,7 +624,7 @@ private fun MiniPlayer(
                 Text(state.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Text(state.artist, color = Color(0xFFBDBDCA), maxLines = 1)
             }
-            TextButtonCompact("◀", onPrevious)
+            IconButtonCompact(Icons.Filled.SkipPrevious, "Previous", onPrevious)
             Box(
                 modifier = Modifier
                     .size(40.dp)
@@ -557,9 +632,13 @@ private fun MiniPlayer(
                     .background(AccentGreen),
                 contentAlignment = Alignment.Center
             ) {
-                TextButtonCompact(if (state.isPlaying) "Ⅱ" else "▶", onToggle)
+                IconButtonCompact(
+                    if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    if (state.isPlaying) "Pause" else "Play",
+                    onToggle
+                )
             }
-            TextButtonCompact("▶▶", onNext)
+            IconButtonCompact(Icons.Filled.SkipNext, "Next", onNext)
         }
     }
 }
@@ -568,6 +647,106 @@ private fun MiniPlayer(
 private fun TextButtonCompact(label: String, onClick: () -> Unit) {
     androidx.compose.material3.TextButton(onClick = onClick) {
         Text(label, color = Color.White)
+    }
+}
+
+@Composable
+private fun IconButtonCompact(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    onClick: () -> Unit
+) {
+    androidx.compose.material3.IconButton(onClick = onClick) {
+        Icon(icon, description, tint = Color.White)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NowPlayingSheet(
+    state: com.vibeon.app.ui.PlayerUiState,
+    onDismiss: () -> Unit,
+    onToggle: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onShuffle: () -> Unit,
+    onRepeat: () -> Unit,
+    onFavorite: (Song) -> Unit
+) {
+    val song = state.catalogSongs.firstOrNull { it.title == state.title }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF191922),
+        dragHandle = null
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButtonCompact(Icons.Filled.Close, "Close", onDismiss)
+                Spacer(modifier = Modifier.weight(1f))
+                Text("NOW PLAYING", fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.weight(1f))
+                Spacer(modifier = Modifier.size(48.dp))
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+            AsyncImage(
+                model = state.coverUrl,
+                contentDescription = state.title,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(360.dp)
+                    .clip(RoundedCornerShape(24.dp)),
+                contentScale = ContentScale.Crop
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+            Text(state.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(state.artist, color = Color(0xFFBDBDCA))
+            Spacer(modifier = Modifier.height(24.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButtonCompact(Icons.Filled.Shuffle, "Shuffle", onShuffle)
+                IconButtonCompact(Icons.Filled.SkipPrevious, "Previous", onPrevious)
+                Box(
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(CircleShape)
+                        .background(AccentGreen),
+                    contentAlignment = Alignment.Center
+                ) {
+                    IconButtonCompact(
+                        if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        if (state.isPlaying) "Pause" else "Play",
+                        onToggle
+                    )
+                }
+                IconButtonCompact(Icons.Filled.SkipNext, "Next", onNext)
+                IconButtonCompact(
+                    if (state.repeatMode == RepeatMode.One) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                    "Repeat",
+                    onRepeat
+                )
+            }
+            if (song != null) {
+                Spacer(modifier = Modifier.height(16.dp))
+                OutlinedButton(onClick = { onFavorite(song) }) {
+                    Icon(
+                        Icons.Filled.Favorite,
+                        "Favorite",
+                        tint = if (song.id in state.favoriteIds) AccentGreen else Color.White
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Favorite")
+                }
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+        }
     }
 }
 
@@ -589,6 +768,112 @@ private fun EmptyState(
         if (onRetry != null) {
             Spacer(modifier = Modifier.height(16.dp))
             Button(onClick = onRetry) { Text("Retry") }
+        }
+    }
+}
+
+@Composable
+private fun LibraryScreenView(
+    player: com.vibeon.app.ui.PlayerUiState,
+    onPlay: (Song) -> Unit,
+    onFavorite: (Song) -> Unit,
+    onCreate: (String) -> Unit,
+    onSelect: (String?) -> Unit,
+    onToggleSong: (String, Song) -> Unit
+) {
+    var libraryName by remember { mutableStateOf("") }
+    val selected = player.selectedLibrary
+    val selectedIds = selected?.let(player.libraries::get).orEmpty()
+    val selectedSongs = player.catalogSongs.filter { it.id in selectedIds }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { Header("Your library", "Create playlists and organize music") }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = libraryName,
+                    onValueChange = { libraryName = it },
+                    modifier = Modifier.weight(1f),
+                    label = { Text("Playlist name") },
+                    singleLine = true
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                androidx.compose.material3.FilledIconButton(
+                    onClick = {
+                        onCreate(libraryName)
+                        libraryName = ""
+                    }
+                ) {
+                    Icon(Icons.Filled.Add, "Create playlist")
+                }
+            }
+        }
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    FilterChip(
+                        selected = selected == null,
+                        onClick = { onSelect(null) },
+                        label = { Text("All songs") }
+                    )
+                }
+                items(player.libraries.keys.toList()) { name ->
+                    FilterChip(
+                        selected = selected == name,
+                        onClick = { onSelect(name) },
+                        label = { Text(name) }
+                    )
+                }
+            }
+        }
+        if (selected == null) {
+            item {
+                Text("Choose a playlist or create one above.", color = Color(0xFFBDBDCA))
+            }
+        } else if (selectedSongs.isEmpty()) {
+            item {
+                Text("Add songs to $selected from the list below.", color = Color(0xFFBDBDCA))
+            }
+        } else {
+            items(selectedSongs, key = { it.id }) { song ->
+                SongCard(song, song.id in player.favoriteIds, onPlay, onFavorite)
+            }
+        }
+        if (selected != null) {
+            item {
+                Text(
+                    "Add or remove songs",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            items(player.catalogSongs, key = { "library-${it.id}" }) { song ->
+                Card(
+                    onClick = { onToggleSong(selected, song) },
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1D1D25))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(song.title, modifier = Modifier.weight(1f))
+                        Icon(
+                            if (song.id in selectedIds) Icons.Filled.Favorite else Icons.Filled.Add,
+                            contentDescription = null,
+                            tint = if (song.id in selectedIds) AccentGreen else Color.White
+                        )
+                    }
+                }
+            }
         }
     }
 }

@@ -14,11 +14,13 @@ import com.vibeon.app.playback.PlayerController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-enum class AppScreen { Home, Search, Favorites, Admin }
+enum class AppScreen { Home, Search, Favorites, Library, Admin }
+
+enum class RepeatMode { Off, All, One }
+
+enum class SearchSort { Relevance, Title, Artist, Duration }
 
 data class PlayerUiState(
     val isLoading: Boolean = true,
@@ -31,8 +33,15 @@ data class PlayerUiState(
     val genres: List<String> = listOf("All"),
     val catalogSongs: List<Song> = emptyList(),
     val selectedGenre: String = "All",
+    val searchGenre: String = "All",
+    val searchSort: SearchSort = SearchSort.Relevance,
     val query: String = "",
     val selectedScreen: AppScreen = AppScreen.Home,
+    val nowPlayingOpen: Boolean = false,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: RepeatMode = RepeatMode.Off,
+    val libraries: Map<String, Set<String>> = emptyMap(),
+    val selectedLibrary: String? = null,
     val error: String? = null
 )
 
@@ -41,12 +50,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val favoritesStore = FavoritesStore(application)
     private val playerController = PlayerController(application)
     private val _uiState = MutableStateFlow(
-        PlayerUiState(favoriteIds = favoritesStore.ids())
+        PlayerUiState(
+            favoriteIds = favoritesStore.ids(),
+            libraries = favoritesStore.libraries()
+        )
     )
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     private var controller: MediaController? = null
-    private var searchJob: Job? = null
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _uiState.value = _uiState.value.copy(isPlaying = isPlaying)
@@ -80,20 +91,27 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectScreen(screen: AppScreen) {
         _uiState.value = _uiState.value.copy(selectedScreen = screen)
+        applyLocalFilters()
     }
 
     fun setQuery(query: String) {
         _uiState.value = _uiState.value.copy(query = query)
-        searchJob?.cancel()
-        searchJob = viewModelScope.launch {
-            delay(350)
-            loadSongs()
-        }
+        applyLocalFilters()
     }
 
     fun selectGenre(genre: String) {
         _uiState.value = _uiState.value.copy(selectedGenre = genre)
-        loadSongs()
+        applyLocalFilters()
+    }
+
+    fun selectSearchGenre(genre: String) {
+        _uiState.value = _uiState.value.copy(searchGenre = genre)
+        applyLocalFilters()
+    }
+
+    fun selectSearchSort(sort: SearchSort) {
+        _uiState.value = _uiState.value.copy(searchSort = sort)
+        applyLocalFilters()
     }
 
     fun toggleFavorite(song: Song) {
@@ -102,14 +120,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun play(song: Song) {
-        val songs = _uiState.value.songs
+        val songs = _uiState.value.catalogSongs
         val index = songs.indexOfFirst { it.id == song.id }
         val readyController = controller ?: return
         if (index >= 0) {
             _uiState.value = _uiState.value.copy(
                 title = song.title,
                 artist = song.artist,
-                coverUrl = song.coverImageUrl.orEmpty()
+                coverUrl = song.coverImageUrl.orEmpty(),
+                nowPlayingOpen = true
             )
             playerController.playAt(readyController, index)
         }
@@ -119,6 +138,49 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         controller?.let {
             if (it.isPlaying) it.pause() else it.play()
         }
+    }
+
+    fun openNowPlaying(open: Boolean) {
+            _uiState.value = _uiState.value.copy(nowPlayingOpen = open)
+    }
+
+    fun toggleShuffle() {
+            val enabled = !_uiState.value.shuffleEnabled
+            controller?.shuffleModeEnabled = enabled
+            _uiState.value = _uiState.value.copy(shuffleEnabled = enabled)
+    }
+
+    fun cycleRepeatMode() {
+            val next = when (_uiState.value.repeatMode) {
+                RepeatMode.Off -> RepeatMode.All
+                RepeatMode.All -> RepeatMode.One
+                RepeatMode.One -> RepeatMode.Off
+            }
+            controller?.repeatMode = when (next) {
+                RepeatMode.Off -> Player.REPEAT_MODE_OFF
+                RepeatMode.All -> Player.REPEAT_MODE_ALL
+                RepeatMode.One -> Player.REPEAT_MODE_ONE
+            }
+            _uiState.value = _uiState.value.copy(repeatMode = next)
+    }
+
+    fun createLibrary(name: String) {
+            val normalized = name.trim()
+            if (normalized.isBlank()) return
+            val libraries = favoritesStore.createLibrary(normalized)
+            _uiState.value = _uiState.value.copy(
+                libraries = libraries,
+                selectedLibrary = normalized
+            )
+    }
+
+    fun selectLibrary(name: String?) {
+            _uiState.value = _uiState.value.copy(selectedLibrary = name)
+    }
+
+    fun toggleLibrarySong(library: String, song: Song) {
+            val libraries = favoritesStore.toggleLibrarySong(library, song.id)
+            _uiState.value = _uiState.value.copy(libraries = libraries)
     }
 
     fun next() {
@@ -142,29 +204,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val state = _uiState.value
             _uiState.value = state.copy(isLoading = true, error = null)
             try {
-                val songs = repository.loadSongs(
-                    query = state.query.trim().ifBlank { null },
-                    genre = state.selectedGenre
-                )
+                val songs = repository.loadSongs()
                 val readyController = controller
                 if (readyController != null) {
                     playerController.playQueue(readyController, songs)
                 }
                 val genres = (listOf("All") + songs.map { it.genre }.distinct()).sorted()
-                val currentCatalog = state.catalogSongs
-                val catalogSongs = if (state.query.isBlank() && state.selectedGenre == "All") {
-                    songs
-                } else if (currentCatalog.isEmpty()) {
-                    songs
-                } else {
-                    currentCatalog
-                }
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     songs = songs,
-                    catalogSongs = catalogSongs,
+                    catalogSongs = songs,
                     genres = genres
                 )
+                applyLocalFilters()
             } catch (error: Throwable) {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
@@ -172,6 +224,40 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
         }
+    }
+
+    private fun applyLocalFilters() {
+        val state = _uiState.value
+        val query = state.query.trim()
+        val filtered = state.catalogSongs
+            .asSequence()
+            .filter {
+                state.selectedScreen != AppScreen.Home ||
+                    state.selectedGenre == "All" ||
+                    it.genre == state.selectedGenre
+            }
+            .filter {
+                state.selectedScreen != AppScreen.Search ||
+                    state.searchGenre == "All" ||
+                    it.genre == state.searchGenre
+            }
+            .filter {
+                state.selectedScreen != AppScreen.Search ||
+                    query.isBlank() ||
+                    "${it.title} ${it.artist} ${it.album} ${it.genre}"
+                        .contains(query, ignoreCase = true)
+            }
+            .let { sequence ->
+                when (state.searchSort) {
+                    SearchSort.Relevance -> sequence
+                    SearchSort.Title -> sequence.sortedBy { it.title.lowercase() }
+                    SearchSort.Artist -> sequence.sortedBy { it.artist.lowercase() }
+                    SearchSort.Duration -> sequence.sortedByDescending { it.duration }
+                }
+            }
+            .toList()
+
+        _uiState.value = state.copy(songs = filtered)
     }
 
     override fun onCleared() {
