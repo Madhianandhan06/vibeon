@@ -351,8 +351,10 @@ private fun Header(title: String, subtitle: String) {
             painter = painterResource(R.drawable.vibeon_logo),
             contentDescription = "Vibeon",
             modifier = Modifier
-                .size(42.dp)
+                .size(46.dp)
                 .clip(CircleShape)
+                .background(Color(0xFF171722)),
+            contentScale = ContentScale.Crop
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -695,7 +697,10 @@ private fun IconButtonCompact(
     onClick: () -> Unit,
     tint: Color = Color.White
 ) {
-    androidx.compose.material3.IconButton(onClick = onClick) {
+    androidx.compose.material3.IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(40.dp)
+    ) {
         Icon(icon, description, tint = tint)
     }
 }
