@@ -699,7 +699,7 @@ private fun IconButtonCompact(
 ) {
     androidx.compose.material3.IconButton(
         onClick = onClick,
-        modifier = Modifier.size(40.dp)
+        modifier = Modifier.size(36.dp)
     ) {
         Icon(icon, description, tint = tint)
     }
@@ -820,7 +820,7 @@ private fun FullScreenPlayer(
                 IconButtonCompact(Icons.Filled.SkipPrevious, "Previous", onPrevious)
                 Box(
                     modifier = Modifier
-                        .size(72.dp)
+                        .size(64.dp)
                         .clip(CircleShape)
                         .background(AccentGreen),
                     contentAlignment = Alignment.Center
