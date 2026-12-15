@@ -45,9 +45,29 @@ class PlayerController(context: Context) {
         }
 
         val items = songs.map(::toMediaItem)
-        controller.setMediaItems(items, startIndex.coerceIn(0, items.lastIndex), 0L)
+        val currentItemId = controller.currentMediaItem?.mediaId
+        val currentIndex = items.indexOfFirst { it.mediaId == currentItemId }
+        val shouldPreservePlayback =
+            currentItemId != null &&
+                controller.mediaItemCount > 0 &&
+                currentIndex >= 0
+        val targetIndex =
+            if (shouldPreservePlayback) currentIndex
+            else startIndex.coerceIn(0, items.lastIndex)
+        val targetPosition =
+            if (shouldPreservePlayback) controller.currentPosition else 0L
+        val wasPlaying = controller.isPlaying
+
+        val currentIds = List(controller.mediaItemCount) { index ->
+            controller.getMediaItemAt(index).mediaId
+        }
+        if (currentIds == items.map { it.mediaId }) {
+            return
+        }
+
+        controller.setMediaItems(items, targetIndex, targetPosition)
         controller.prepare()
-        if (playImmediately) {
+        if (playImmediately || wasPlaying) {
             controller.play()
         }
     }
