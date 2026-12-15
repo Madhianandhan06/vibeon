@@ -1,0 +1,162 @@
+import express from "express";
+import multer from "multer";
+
+const MAX_AUDIO_BYTES = 100 * 1024 * 1024;
+const MAX_COVER_BYTES = 10 * 1024 * 1024;
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_AUDIO_BYTES,
+    files: 2
+  },
+  fileFilter(req, file, callback) {
+    const isAudio = file.fieldname === "audio" && file.mimetype.startsWith("audio/");
+    const isCover =
+      file.fieldname === "cover" && file.mimetype.startsWith("image/");
+
+    if (!isAudio && !isCover) {
+      callback(new multer.MulterError("LIMIT_UNEXPECTED_FILE", file.fieldname));
+      return;
+    }
+
+    callback(null, true);
+  }
+});
+
+function parseDuration(value) {
+  const duration = Number(value);
+  return Number.isFinite(duration) && duration >= 0 ? duration : null;
+}
+
+function buildSearchFilter(query) {
+  const search = query?.trim();
+  return search ? { $text: { $search: search } } : {};
+}
+
+function parsePagination(query) {
+  const page = Math.max(1, Number.parseInt(query.page ?? "1", 10) || 1);
+  const limit = Math.min(
+    100,
+    Math.max(1, Number.parseInt(query.limit ?? "20", 10) || 20)
+  );
+  return { page, limit, skip: (page - 1) * limit };
+}
+
+export function createSongRouter({ songModel, storageService }) {
+  const router = express.Router();
+
+  router.get("/", async (req, res, next) => {
+    try {
+      const { page, limit, skip } = parsePagination(req.query);
+      const filter = buildSearchFilter(req.query.q);
+      const hasSearch = Boolean(req.query.q?.trim());
+      const sort = hasSearch
+        ? { score: { $meta: "textScore" }, createdAt: -1 }
+        : { createdAt: -1 };
+      const projection = hasSearch
+        ? { score: { $meta: "textScore" } }
+        : {};
+
+      const [items, total] = await Promise.all([
+        songModel
+          .find(filter, projection)
+          .sort(sort)
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        songModel.countDocuments(filter)
+      ]);
+
+      res.json({
+        items,
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages: Math.ceil(total / limit)
+        }
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/:id", async (req, res, next) => {
+    try {
+      const song = await songModel.findById(req.params.id).lean();
+      if (!song) {
+        return res.status(404).json({ error: "Song not found" });
+      }
+      res.json(song);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post(
+    "/",
+    upload.fields([
+      { name: "audio", maxCount: 1 },
+      { name: "cover", maxCount: 1 }
+    ]),
+    async (req, res, next) => {
+      const audio = req.files?.audio?.[0];
+      const cover = req.files?.cover?.[0];
+      const duration = parseDuration(req.body.duration);
+      const requiredText = ["title", "artist", "album", "genre"];
+
+      if (!audio || !cover) {
+        return res.status(400).json({
+          error: "Both audio and cover files are required"
+        });
+      }
+      if (cover.size > MAX_COVER_BYTES) {
+        return res.status(400).json({
+          error: "cover exceeds the 10 MB limit"
+        });
+      }
+
+      const missingField = requiredText.find(
+        (field) => typeof req.body[field] !== "string" || !req.body[field].trim()
+      );
+      if (missingField || duration === null) {
+        return res.status(400).json({
+          error: missingField
+            ? `${missingField} is required`
+            : "duration must be a non-negative number"
+        });
+      }
+
+      const uploadedKeys = [];
+      try {
+        const [audioUpload, coverUpload] = await Promise.all([
+          storageService.upload("audio", audio),
+          storageService.upload("covers", cover)
+        ]);
+        uploadedKeys.push(audioUpload.key, coverUpload.key);
+
+        const song = await songModel.create({
+          title: req.body.title.trim(),
+          artist: req.body.artist.trim(),
+          album: req.body.album.trim(),
+          duration,
+          genre: req.body.genre.trim(),
+          audioUrl: audioUpload.url,
+          coverImageUrl: coverUpload.url
+        });
+
+        res.status(201).json(song);
+      } catch (error) {
+        if (uploadedKeys.length > 0) {
+          await storageService.remove(uploadedKeys).catch((cleanupError) => {
+            console.error("Failed to clean up uploaded objects", cleanupError);
+          });
+        }
+        next(error);
+      }
+    }
+  );
+
+  return router;
+}
