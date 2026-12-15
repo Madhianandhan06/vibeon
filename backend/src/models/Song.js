@@ -32,8 +32,28 @@ const songSchema = new mongoose.Schema(
     },
     audioUrl: {
       type: String,
-      required: true,
       trim: true
+    },
+    audioKey: {
+      type: String,
+      trim: true
+    },
+    coverKey: {
+      type: String,
+      trim: true
+    },
+    mimeType: {
+      type: String,
+      trim: true
+    },
+    size: {
+      type: Number,
+      min: 0
+    },
+    plays: {
+      type: Number,
+      default: 0,
+      min: 0
     },
     genre: {
       type: String,

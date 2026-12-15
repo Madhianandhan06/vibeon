@@ -1,5 +1,6 @@
 import {
   DeleteObjectCommand,
+  GetObjectCommand,
   PutObjectCommand,
   S3Client
 } from "@aws-sdk/client-s3";
@@ -56,5 +57,23 @@ export function createStorageService(config) {
     );
   }
 
-  return { upload, remove };
+  async function getObject(key, range) {
+    const response = await client.send(
+      new GetObjectCommand({
+        Bucket: config.b2BucketName,
+        Key: key,
+        Range: range
+      })
+    );
+
+    return {
+      body: response.Body,
+      contentLength: response.ContentLength,
+      contentRange: response.ContentRange,
+      contentType: response.ContentType,
+      etag: response.ETag
+    };
+  }
+
+  return { upload, getObject, remove };
 }

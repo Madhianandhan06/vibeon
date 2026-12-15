@@ -8,6 +8,7 @@ import androidx.media3.session.MediaController
 import com.vibeon.app.data.api.ApiClient
 import com.vibeon.app.data.repository.SongRepository
 import com.vibeon.app.playback.PlayerController
+import com.vibeon.app.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,7 +22,7 @@ data class PlayerUiState(
 )
 
 class PlayerViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = SongRepository(ApiClient.songApi)
+    private val repository = SongRepository(ApiClient.songApi, BuildConfig.API_BASE_URL)
     private val playerController = PlayerController(application)
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()

@@ -53,14 +53,14 @@ class PlayerController(context: Context) {
     private fun toMediaItem(song: Song): MediaItem =
         MediaItem.Builder()
             .setMediaId(song.id)
-            .setUri(song.audioUrl)
+            .setUri(requireNotNull(song.audioUrl) { "Song ${song.id} is missing an audio URL" })
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(song.title)
                     .setArtist(song.artist)
                     .setAlbumTitle(song.album)
                     .setGenre(song.genre)
-                    .setArtworkUri(android.net.Uri.parse(song.coverImageUrl))
+                    .setArtworkUri(android.net.Uri.parse(requireNotNull(song.coverImageUrl)))
                     .build()
             )
             .build()

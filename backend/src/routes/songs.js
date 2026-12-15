@@ -43,6 +43,50 @@ function parsePagination(query) {
   return { page, limit, skip: (page - 1) * limit };
 }
 
+function serializeSong(song) {
+  const id = song._id.toString();
+  return {
+    ...song,
+    coverUrl: `/api/songs/${id}/cover`,
+    playbackUrl: `/api/songs/${id}/stream`
+  };
+}
+
+function streamObject(songModel, storageService, keyName, contentName) {
+  return async (req, res, next) => {
+    try {
+      const song = await songModel.findById(req.params.id).lean();
+      if (!song) {
+        return res.status(404).json({ error: "Song not found" });
+      }
+
+      const key = song[keyName];
+      if (!key) {
+        return res.status(404).json({ error: `${contentName} not found` });
+      }
+
+      const object = await storageService.getObject(key, req.headers.range);
+      if (object.contentType) {
+        res.setHeader("Content-Type", object.contentType);
+      }
+      if (object.contentLength !== undefined) {
+        res.setHeader("Content-Length", object.contentLength);
+      }
+      if (object.contentRange) {
+        res.setHeader("Content-Range", object.contentRange);
+      }
+      if (object.etag) {
+        res.setHeader("ETag", object.etag);
+      }
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      res.status(object.contentRange ? 206 : 200);
+      object.body.pipe(res);
+    } catch (error) {
+      next(error);
+    }
+  };
+}
+
 export function createSongRouter({ songModel, storageService }) {
   const router = express.Router();
 
@@ -69,7 +113,7 @@ export function createSongRouter({ songModel, storageService }) {
       ]);
 
       res.json({
-        items,
+        items: items.map(serializeSong),
         pagination: {
           page,
           limit,
@@ -88,11 +132,20 @@ export function createSongRouter({ songModel, storageService }) {
       if (!song) {
         return res.status(404).json({ error: "Song not found" });
       }
-      res.json(song);
+      res.json(serializeSong(song));
     } catch (error) {
       next(error);
     }
   });
+
+  router.get(
+    "/:id/stream",
+    streamObject(songModel, storageService, "audioKey", "Audio")
+  );
+  router.get(
+    "/:id/cover",
+    streamObject(songModel, storageService, "coverKey", "Cover")
+  );
 
   router.post(
     "/",
@@ -143,10 +196,14 @@ export function createSongRouter({ songModel, storageService }) {
           duration,
           genre: req.body.genre.trim(),
           audioUrl: audioUpload.url,
-          coverImageUrl: coverUpload.url
+          coverImageUrl: coverUpload.url,
+          audioKey: audioUpload.key,
+          coverKey: coverUpload.key,
+          mimeType: audio.mimetype,
+          size: audio.size
         });
 
-        res.status(201).json(song);
+        res.status(201).json(serializeSong(song.toObject()));
       } catch (error) {
         if (uploadedKeys.length > 0) {
           await storageService.remove(uploadedKeys).catch((cleanupError) => {

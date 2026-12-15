@@ -8,9 +8,11 @@ data class Song(
     val artist: String,
     val album: String,
     val duration: Double,
-    val coverImageUrl: String,
-    val audioUrl: String,
-    val genre: String
+    val genre: String,
+    @Json(name = "coverImageUrl") val coverImageUrl: String? = null,
+    @Json(name = "audioUrl") val audioUrl: String? = null,
+    @Json(name = "coverUrl") val coverUrl: String? = null,
+    @Json(name = "playbackUrl") val playbackUrl: String? = null
 )
 
 data class SongsPage(

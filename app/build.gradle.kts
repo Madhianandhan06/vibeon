@@ -15,7 +15,7 @@ android {
         versionCode = 1
         versionName = "1.0"
 
-        buildConfigField("String", "API_BASE_URL", "\"https://api.example.com/\"")
+        buildConfigField("String", "API_BASE_URL", "\"https://vibeon-u6aq.onrender.com/\"")
     }
 
     buildFeatures {

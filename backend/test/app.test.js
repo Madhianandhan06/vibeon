@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { PassThrough } from "node:stream";
 import test from "node:test";
 import request from "supertest";
 import { createApp } from "../src/app.js";
@@ -61,4 +62,45 @@ test("returns 404 for an unknown route", async () => {
 
   assert.equal(response.status, 404);
   assert.equal(response.body.error, "Not found");
+});
+
+test("streams a requested byte range", async () => {
+  const body = new PassThrough();
+  body.end(Buffer.from("range"));
+  const app = createApp({
+    songModel: {
+      ...createSongModel([{ _id: "1", audioKey: "audio/test.mp3" }]),
+      findById() {
+        return {
+          async lean() {
+            return { _id: "1", audioKey: "audio/test.mp3" };
+          }
+        };
+      }
+    },
+    storageService: {
+      async getObject(key, range) {
+        assert.equal(key, "audio/test.mp3");
+        assert.equal(range, "bytes=0-4");
+        return {
+          body,
+          contentLength: 5,
+          contentRange: "bytes 0-4/5",
+          contentType: "audio/mpeg",
+          etag: '"test"'
+        };
+      },
+      upload: async () => {},
+      remove: async () => {}
+    }
+  });
+
+  const response = await request(app)
+    .get("/api/songs/1/stream")
+    .set("Range", "bytes=0-4");
+
+  assert.equal(response.status, 206);
+  assert.equal(response.headers["content-range"], "bytes 0-4/5");
+  assert.equal(response.headers["accept-ranges"], "bytes");
+  assert.equal(response.body.toString(), "range");
 });
