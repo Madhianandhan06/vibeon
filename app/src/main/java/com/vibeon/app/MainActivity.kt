@@ -365,7 +365,7 @@ private fun FeaturedHero(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(4f / 3f)
-            .padding(horizontal = 16.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp),
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(containerColor = Color(0xFF24242D))
     ) {
@@ -414,6 +414,7 @@ private fun FeaturedHero(
                     Button(
                         onClick = { onFavorite(song) },
                         shape = CircleShape,
+                        modifier = Modifier.width(112.dp),
                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                             containerColor = Color.White,
                             contentColor = Color.Black
