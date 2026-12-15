@@ -101,95 +101,100 @@ class MainActivity : ComponentActivity() {
                 val player by playerViewModel.uiState.collectAsState()
                 val admin by adminViewModel.uiState.collectAsState()
 
-                Scaffold(
-                    containerColor = SurfaceDark,
-                    bottomBar = {
-                        Column {
-                            if (player.title.isNotBlank()) {
-                                MiniPlayer(
-                                    state = player,
-                                    onToggle = playerViewModel::togglePlayback,
-                                    onNext = playerViewModel::next,
-                                    onPrevious = playerViewModel::previous,
-                                    onOpen = { playerViewModel.openNowPlaying(true) }
-                                )
-                            }
-                            NavigationBar(containerColor = Color(0xFF1E1E29)) {
-                                AppScreen.entries.forEach { screen ->
-                                    NavigationBarItem(
-                                        selected = player.selectedScreen == screen,
-                                        onClick = { playerViewModel.selectScreen(screen) },
-                                        icon = {
-                                            Icon(
-                                                imageVector = screen.icon,
-                                                contentDescription = screen.label
-                                            )
-                                        },
-                                        label = { Text(screen.label) }
+                if (player.nowPlayingOpen) {
+                    FullScreenPlayer(
+                        state = player,
+                        onDismiss = { playerViewModel.openNowPlaying(false) },
+                        onToggle = playerViewModel::togglePlayback,
+                        onNext = playerViewModel::next,
+                        onPrevious = playerViewModel::previous,
+                        onShuffle = playerViewModel::toggleShuffle,
+                        onRepeat = playerViewModel::cycleRepeatMode,
+                        onSeek = playerViewModel::seekTo,
+                        onNavigate = { screen ->
+                            playerViewModel.openNowPlaying(false)
+                            playerViewModel.selectScreen(screen)
+                        },
+                        onFavorite = playerViewModel::toggleFavorite
+                    )
+                } else {
+                    Scaffold(
+                        containerColor = SurfaceDark,
+                        bottomBar = {
+                            Column {
+                                if (player.title.isNotBlank()) {
+                                    MiniPlayer(
+                                        state = player,
+                                        onToggle = playerViewModel::togglePlayback,
+                                        onNext = playerViewModel::next,
+                                        onPrevious = playerViewModel::previous,
+                                        onOpen = { playerViewModel.openNowPlaying(true) }
                                     )
+                                }
+                                NavigationBar(containerColor = Color(0xFF1E1E29)) {
+                                    AppScreen.entries.forEach { screen ->
+                                        NavigationBarItem(
+                                            selected = player.selectedScreen == screen,
+                                            onClick = { playerViewModel.selectScreen(screen) },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = screen.icon,
+                                                    contentDescription = screen.label
+                                                )
+                                            },
+                                            label = { Text(screen.label) }
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
-                ) { padding ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(padding)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(DeepPurple, SurfaceDark, Color(0xFF101016))
+                    ) { padding ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(padding)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(DeepPurple, SurfaceDark, Color(0xFF101016))
+                                    )
                                 )
-                            )
-                    ) {
-                        when (player.selectedScreen) {
-                            AppScreen.Home -> LibraryScreen(
-                                player = player,
-                                onPlay = playerViewModel::play,
-                                onFavorite = playerViewModel::toggleFavorite,
-                                onGenre = playerViewModel::selectGenre,
-                                onRetry = playerViewModel::retry
-                            )
-                            AppScreen.Search -> SearchScreen(
-                                player = player,
-                                onQuery = playerViewModel::setQuery,
-                                onGenre = playerViewModel::selectSearchGenre,
-                                onSort = playerViewModel::selectSearchSort,
-                                onPlay = playerViewModel::play,
-                                onFavorite = playerViewModel::toggleFavorite
-                            )
-                            AppScreen.Favorites -> FavoritesScreen(
-                                player = player,
-                                onPlay = playerViewModel::play,
-                                onFavorite = playerViewModel::toggleFavorite
-                            )
-                            AppScreen.Library -> LibraryScreenView(
-                                player = player,
-                                onPlay = playerViewModel::play,
-                                onFavorite = playerViewModel::toggleFavorite,
-                                onCreate = playerViewModel::createLibrary,
-                                onSelect = playerViewModel::selectLibrary,
-                                onToggleSong = playerViewModel::toggleLibrarySong
-                            )
-                            AppScreen.Admin -> AdminScreen(
-                                state = admin,
-                                viewModel = adminViewModel,
-                                onUploaded = playerViewModel::refreshAfterAdminChange
-                            )
+                        ) {
+                            when (player.selectedScreen) {
+                                AppScreen.Home -> LibraryScreen(
+                                    player = player,
+                                    onPlay = playerViewModel::play,
+                                    onFavorite = playerViewModel::toggleFavorite,
+                                    onGenre = playerViewModel::selectGenre,
+                                    onRetry = playerViewModel::retry
+                                )
+                                AppScreen.Search -> SearchScreen(
+                                    player = player,
+                                    onQuery = playerViewModel::setQuery,
+                                    onGenre = playerViewModel::selectSearchGenre,
+                                    onSort = playerViewModel::selectSearchSort,
+                                    onPlay = playerViewModel::play,
+                                    onFavorite = playerViewModel::toggleFavorite
+                                )
+                                AppScreen.Favorites -> FavoritesScreen(
+                                    player = player,
+                                    onPlay = playerViewModel::play,
+                                    onFavorite = playerViewModel::toggleFavorite
+                                )
+                                AppScreen.Library -> LibraryScreenView(
+                                    player = player,
+                                    onPlay = playerViewModel::play,
+                                    onFavorite = playerViewModel::toggleFavorite,
+                                    onCreate = playerViewModel::createLibrary,
+                                    onSelect = playerViewModel::selectLibrary,
+                                    onToggleSong = playerViewModel::toggleLibrarySong
+                                )
+                                AppScreen.Admin -> AdminScreen(
+                                    state = admin,
+                                    viewModel = adminViewModel,
+                                    onUploaded = playerViewModel::refreshAfterAdminChange
+                                )
+                            }
                         }
-                    }
-                    if (player.nowPlayingOpen) {
-                        FullScreenPlayer(
-                            state = player,
-                            onDismiss = { playerViewModel.openNowPlaying(false) },
-                            onToggle = playerViewModel::togglePlayback,
-                            onNext = playerViewModel::next,
-                            onPrevious = playerViewModel::previous,
-                            onShuffle = playerViewModel::toggleShuffle,
-                            onRepeat = playerViewModel::cycleRepeatMode,
-                            onSeek = playerViewModel::seekTo,
-                            onFavorite = playerViewModel::toggleFavorite
-                        )
                     }
                 }
             }
@@ -672,6 +677,7 @@ private fun FullScreenPlayer(
     onShuffle: () -> Unit,
     onRepeat: () -> Unit,
     onSeek: (Long) -> Unit,
+    onNavigate: (AppScreen) -> Unit,
     onFavorite: (Song) -> Unit
 ) {
     val song = state.catalogSongs.firstOrNull { it.title == state.title }
@@ -757,6 +763,24 @@ private fun FullScreenPlayer(
                 }
             }
             Spacer(modifier = Modifier.height(24.dp))
+            NavigationBar(
+                containerColor = Color.Transparent,
+                tonalElevation = 0.dp
+            ) {
+                AppScreen.entries.forEach { screen ->
+                    NavigationBarItem(
+                        selected = state.selectedScreen == screen,
+                        onClick = { onNavigate(screen) },
+                        icon = {
+                            Icon(
+                                imageVector = screen.icon,
+                                contentDescription = screen.label
+                            )
+                        },
+                        label = { Text(screen.label) }
+                    )
+                }
+            }
         }
     }
 }
@@ -785,13 +809,28 @@ private fun PlayerProgress(
             colors = androidx.compose.material3.SliderDefaults.colors(
                 thumbColor = Color.White,
                 activeTrackColor = AccentGreen,
-                inactiveTrackColor = Color(0xFF555561)
-            )
+                inactiveTrackColor = Color(0xFF41414A)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(24.dp)
         )
-        Row(modifier = Modifier.fillMaxWidth()) {
-            Text(formatDuration(draggingPosition?.toLong() ?: positionMs), color = Color(0xFFBDBDCA))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
+        ) {
+            Text(
+                formatDuration(draggingPosition?.toLong() ?: positionMs),
+                color = Color(0xFFAAAAB5),
+                style = MaterialTheme.typography.labelMedium
+            )
             Spacer(modifier = Modifier.weight(1f))
-            Text(formatDuration(durationMs), color = Color(0xFFBDBDCA))
+            Text(
+                formatDuration(durationMs),
+                color = Color(0xFFAAAAB5),
+                style = MaterialTheme.typography.labelMedium
+            )
         }
     }
 }
