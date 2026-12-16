@@ -38,6 +38,10 @@ const songSchema = new mongoose.Schema(
       type: String,
       trim: true
     },
+    audio64Key: {
+      type: String,
+      trim: true
+    },
     coverKey: {
       type: String,
       trim: true

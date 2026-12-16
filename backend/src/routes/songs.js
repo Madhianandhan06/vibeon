@@ -1,5 +1,7 @@
 import express from "express";
 import multer from "multer";
+import { createAudioVariantService } from "../services/audioVariants.js";
+import { transcodeAudioTo64Kbps } from "../services/audioTranscoder.js";
 
 const MAX_AUDIO_BYTES = 100 * 1024 * 1024;
 const MAX_COVER_BYTES = 10 * 1024 * 1024;
@@ -58,11 +60,18 @@ function serializeSong(song) {
   return {
     ...song,
     coverUrl: `/api/songs/${id}/cover`,
-    playbackUrl: `/api/songs/${id}/stream`
+    playbackUrl: `/api/songs/${id}/stream`,
+    playback64Url: `/api/songs/${id}/stream/64`
   };
 }
 
-function streamObject(songModel, storageService, keyName, contentName) {
+function streamObject(
+  songModel,
+  storageService,
+  keyName,
+  contentName,
+  resolveKey = (song) => song[keyName]
+) {
   return async (req, res, next) => {
     try {
       const song = await songModel.findById(req.params.id).lean();
@@ -70,7 +79,7 @@ function streamObject(songModel, storageService, keyName, contentName) {
         return res.status(404).json({ error: "Song not found" });
       }
 
-      const key = song[keyName];
+      const key = await resolveKey(song);
       if (!key) {
         return res.status(404).json({ error: `${contentName} not found` });
       }
@@ -100,8 +109,18 @@ function streamObject(songModel, storageService, keyName, contentName) {
   };
 }
 
-export function createSongRouter({ songModel, storageService, authService }) {
+export function createSongRouter({
+  songModel,
+  storageService,
+  authService,
+  audioTranscoder = transcodeAudioTo64Kbps
+}) {
   const router = express.Router();
+  const audioVariants = createAudioVariantService({
+    songModel,
+    storageService,
+    transcode: audioTranscoder
+  });
 
   router.get("/", async (req, res, next) => {
     try {
@@ -156,6 +175,16 @@ export function createSongRouter({ songModel, storageService, authService }) {
     streamObject(songModel, storageService, "audioKey", "Audio")
   );
   router.get(
+    "/:id/stream/64",
+    streamObject(
+      songModel,
+      storageService,
+      "audio64Key",
+      "64 kbps audio",
+      audioVariants.get64KbpsKey
+    )
+  );
+  router.get(
     "/:id/cover",
     streamObject(songModel, storageService, "coverKey", "Cover")
   );
@@ -197,7 +226,7 @@ export function createSongRouter({ songModel, storageService, authService }) {
 
           await songModel.findByIdAndDelete(req.params.id);
           await storageService.remove(
-            [song.audioKey, song.coverKey].filter(Boolean)
+            [song.audioKey, song.audio64Key, song.coverKey].filter(Boolean)
           );
           res.status(204).end();
         } catch (error) {
@@ -214,11 +243,26 @@ export function createSongRouter({ songModel, storageService, authService }) {
 
       const uploadedKeys = [];
       try {
-        const [audioUpload, coverUpload] = await Promise.all([
-          storageService.upload("audio", audio),
-          storageService.upload("covers", cover)
+        const audio64Buffer = await audioTranscoder(audio.buffer);
+        const [audioUpload, audio64Upload, coverUpload] = await Promise.all([
+          storageService.upload("audio", audio).then((result) => {
+            uploadedKeys.push(result.key);
+            return result;
+          }),
+          storageService.upload("audio-64", {
+            originalname: "audio-64.mp3",
+            mimetype: "audio/mpeg",
+            size: audio64Buffer.length,
+            buffer: audio64Buffer
+          }).then((result) => {
+            uploadedKeys.push(result.key);
+            return result;
+          }),
+          storageService.upload("covers", cover).then((result) => {
+            uploadedKeys.push(result.key);
+            return result;
+          })
         ]);
-        uploadedKeys.push(audioUpload.key, coverUpload.key);
 
         const song = await songModel.create({
           title: req.body.title.trim(),
@@ -229,6 +273,7 @@ export function createSongRouter({ songModel, storageService, authService }) {
           audioUrl: audioUpload.url,
           coverImageUrl: coverUpload.url,
           audioKey: audioUpload.key,
+          audio64Key: audio64Upload.key,
           coverKey: coverUpload.key,
           mimeType: audio.mimetype,
           size: audio.size

@@ -9,7 +9,8 @@ export function createApp({
   songModel,
   storageService,
   authService,
-  corsOrigins = []
+  corsOrigins = [],
+  audioTranscoder
 }) {
   const app = express();
 
@@ -43,7 +44,12 @@ export function createApp({
   app.use("/api/auth", createAuthRouter({ authService }));
   app.use(
     "/api/songs",
-    createSongRouter({ songModel, storageService, authService })
+    createSongRouter({
+      songModel,
+      storageService,
+      authService,
+      audioTranscoder
+    })
   );
   app.use(notFoundHandler);
   app.use(errorHandler);

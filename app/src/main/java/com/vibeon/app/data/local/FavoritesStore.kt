@@ -1,6 +1,7 @@
 package com.vibeon.app.data.local
 
 import android.content.Context
+import com.vibeon.app.playback.AudioMode
 
 class FavoritesStore(context: Context) {
     private val preferences = context.getSharedPreferences("vibeon", Context.MODE_PRIVATE)
@@ -54,6 +55,15 @@ class FavoritesStore(context: Context) {
             repeatMode = preferences.getInt(KEY_REPEAT_MODE, 0)
         )
 
+    fun audioMode(): AudioMode =
+        AudioMode.entries.firstOrNull {
+            it.name == preferences.getString(KEY_AUDIO_MODE, AudioMode.Normal.name)
+        } ?: AudioMode.Normal
+
+    fun saveAudioMode(mode: AudioMode) {
+        preferences.edit().putString(KEY_AUDIO_MODE, mode.name).apply()
+    }
+
     fun savePlaybackState(
         songId: String?,
         title: String,
@@ -84,6 +94,7 @@ class FavoritesStore(context: Context) {
         private const val KEY_PLAYBACK_POSITION = "playback_position"
         private const val KEY_SHUFFLE_ENABLED = "playback_shuffle"
         private const val KEY_REPEAT_MODE = "playback_repeat"
+        private const val KEY_AUDIO_MODE = "playback_audio_mode"
     }
 }
 

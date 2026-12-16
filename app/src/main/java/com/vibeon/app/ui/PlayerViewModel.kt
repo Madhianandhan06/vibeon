@@ -3,6 +3,7 @@ package com.vibeon.app.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import com.vibeon.app.BuildConfig
@@ -11,20 +12,28 @@ import com.vibeon.app.data.local.FavoritesStore
 import com.vibeon.app.data.model.Song
 import com.vibeon.app.data.repository.SongRepository
 import com.vibeon.app.data.repository.cleanMetadata
+import com.vibeon.app.playback.AudioCache
+import com.vibeon.app.playback.AudioMode
+import com.vibeon.app.playback.AudioModeEngine
 import com.vibeon.app.playback.PlayerController
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 enum class AppScreen { Home, Search, Favorites, Library }
 
 enum class RepeatMode { Off, All, One }
 
 enum class SearchSort { Relevance, Title, Artist, Duration }
+
+data class PlaybackProgress(
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L
+)
 
 data class PlayerUiState(
     val isLoading: Boolean = true,
@@ -46,8 +55,7 @@ data class PlayerUiState(
     val nowPlayingOpen: Boolean = false,
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.Off,
-    val positionMs: Long = 0L,
-    val durationMs: Long = 0L,
+    val audioMode: AudioMode = AudioMode.Normal,
     val sleepTimerRemainingMs: Long? = null,
     val libraries: Map<String, Set<String>> = emptyMap(),
     val selectedLibrary: String? = null,
@@ -55,7 +63,7 @@ data class PlayerUiState(
 )
 
 class PlayerViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = SongRepository(ApiClient.songApi, BuildConfig.API_BASE_URL)
+    private val repository = SongRepository(ApiClient.songApi, BuildConfig.API_BASE_URL, application)
     private val favoritesStore = FavoritesStore(application)
     private val playerController = PlayerController(application)
     private val savedPlayback = favoritesStore.playbackState()
@@ -67,37 +75,52 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             artist = cleanMetadata(savedPlayback.artist),
             coverUrl = savedPlayback.coverUrl,
             currentSongId = savedPlayback.songId,
-            positionMs = savedPlayback.positionMs,
             shuffleEnabled = savedPlayback.shuffleEnabled,
             repeatMode = when (savedPlayback.repeatMode) {
                 Player.REPEAT_MODE_ONE -> RepeatMode.One
                 Player.REPEAT_MODE_ALL -> RepeatMode.All
                 else -> RepeatMode.Off
-            }
+            },
+            audioMode = favoritesStore.audioMode()
         )
     )
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
+    private val _progressState = MutableStateFlow(
+        PlaybackProgress(positionMs = savedPlayback.positionMs)
+    )
+    val progressState: StateFlow<PlaybackProgress> = _progressState.asStateFlow()
+
     private var controller: MediaController? = null
     private var lastPersistedPositionMs = savedPlayback.positionMs
     private var sleepTimerJob: Job? = null
+    private var prefetchJob: Job? = null
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _uiState.value = _uiState.value.copy(isPlaying = isPlaying)
             savePlaybackState()
         }
 
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val mediaId = mediaItem?.mediaId ?: return
+            _uiState.value = _uiState.value.copy(currentSongId = mediaId)
+            prefetchNextTrack(mediaId)
+        }
+
         override fun onMediaMetadataChanged(metadata: androidx.media3.common.MediaMetadata) {
             _uiState.value = _uiState.value.copy(
                 title = metadata.title?.toString().orEmpty(),
                 artist = metadata.artist?.toString().orEmpty(),
-                coverUrl = metadata.artworkUri?.toString().orEmpty()
+                coverUrl = metadata.artworkUri?.toString().orEmpty(),
+                currentSongId = controller?.currentMediaItem?.mediaId ?: _uiState.value.currentSongId
             )
             savePlaybackState()
         }
     }
 
     init {
+        // Fetch cached + remote songs immediately in parallel with MediaController binding.
+        loadSongs()
         playerController.bind(
             onReady = { readyController ->
                 controller = readyController
@@ -105,7 +128,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 readyController.shuffleModeEnabled = savedPlayback.shuffleEnabled
                 readyController.repeatMode = savedPlayback.repeatMode
                 syncControllerState(readyController)
-                loadSongs()
+                val currentCatalog = _uiState.value.catalogSongs
+                if (currentCatalog.isNotEmpty()) {
+                    val savedIndex = currentCatalog.indexOfFirst { it.id == savedPlayback.songId }
+                    playerController.playQueue(
+                        readyController,
+                        currentCatalog,
+                        startIndex = savedIndex.coerceAtLeast(0),
+                        startPositionMs = savedPlayback.positionMs
+                    )
+                }
                 startProgressUpdates()
             },
             onError = { error ->
@@ -147,6 +179,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.value = _uiState.value.copy(favoriteIds = favorites)
     }
 
+    fun setAudioMode(mode: AudioMode) {
+        val selectedMode = if (_uiState.value.audioMode == mode) AudioMode.Normal else mode
+        favoritesStore.saveAudioMode(selectedMode)
+        AudioModeEngine.setMode(selectedMode)
+        _uiState.value = _uiState.value.copy(audioMode = selectedMode)
+    }
+
     fun play(song: Song) {
         val songs = _uiState.value.catalogSongs
         val index = songs.indexOfFirst { it.id == song.id }
@@ -159,7 +198,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 currentSongId = song.id,
                 nowPlayingOpen = true
             )
-            playerController.playAt(readyController, index)
+            if (readyController.mediaItemCount == 0) {
+                playerController.playQueue(
+                    readyController,
+                    songs,
+                    startIndex = index,
+                    playImmediately = true
+                )
+            } else {
+                playerController.playAt(readyController, index)
+            }
+            prefetchNextTrack(song.id)
         }
     }
 
@@ -173,21 +222,30 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun openNowPlaying(open: Boolean) {
-            _uiState.value = _uiState.value.copy(nowPlayingOpen = open)
+        _uiState.value = _uiState.value.copy(nowPlayingOpen = open)
+        if (open) {
+            controller?.let {
+                _progressState.value = PlaybackProgress(
+                    positionMs = it.currentPosition.coerceAtLeast(0L),
+                    durationMs = it.duration.takeIf { duration -> duration > 0L } ?: 0L
+                )
+            }
+        }
     }
 
     fun seekTo(positionMs: Long) {
         val target = positionMs.coerceAtLeast(0L)
         controller?.seekTo(target)
-        _uiState.value = _uiState.value.copy(positionMs = target)
+        _progressState.value = _progressState.value.copy(positionMs = target)
         savePlaybackState()
     }
 
     fun seekBy(deltaMs: Long) {
-        val target = ((controller?.currentPosition ?: _uiState.value.positionMs) + deltaMs)
-            .coerceIn(0L, _uiState.value.durationMs.coerceAtLeast(0L))
+        val duration = _progressState.value.durationMs.coerceAtLeast(0L)
+        val target = ((controller?.currentPosition ?: _progressState.value.positionMs) + deltaMs)
+            .coerceIn(0L, duration)
         controller?.seekTo(target)
-        _uiState.value = _uiState.value.copy(positionMs = target)
+        _progressState.value = _progressState.value.copy(positionMs = target)
         savePlaybackState()
     }
 
@@ -214,46 +272,46 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun toggleShuffle() {
-            val enabled = !_uiState.value.shuffleEnabled
-            _uiState.value = _uiState.value.copy(shuffleEnabled = enabled)
-            controller?.let {
-                playerController.setShuffle(it, _uiState.value.catalogSongs, enabled)
-            }
-            savePlaybackState()
+        val enabled = !_uiState.value.shuffleEnabled
+        _uiState.value = _uiState.value.copy(shuffleEnabled = enabled)
+        controller?.let {
+            playerController.setShuffle(it, _uiState.value.catalogSongs, enabled)
+        }
+        savePlaybackState()
     }
 
     fun cycleRepeatMode() {
-            val next = when (_uiState.value.repeatMode) {
-                RepeatMode.Off -> RepeatMode.All
-                RepeatMode.All -> RepeatMode.One
-                RepeatMode.One -> RepeatMode.Off
-            }
-            controller?.repeatMode = when (next) {
-                RepeatMode.Off -> Player.REPEAT_MODE_OFF
-                RepeatMode.All -> Player.REPEAT_MODE_ALL
-                RepeatMode.One -> Player.REPEAT_MODE_ONE
-            }
-            _uiState.value = _uiState.value.copy(repeatMode = next)
-            savePlaybackState()
+        val next = when (_uiState.value.repeatMode) {
+            RepeatMode.Off -> RepeatMode.All
+            RepeatMode.All -> RepeatMode.One
+            RepeatMode.One -> RepeatMode.Off
+        }
+        controller?.repeatMode = when (next) {
+            RepeatMode.Off -> Player.REPEAT_MODE_OFF
+            RepeatMode.All -> Player.REPEAT_MODE_ALL
+            RepeatMode.One -> Player.REPEAT_MODE_ONE
+        }
+        _uiState.value = _uiState.value.copy(repeatMode = next)
+        savePlaybackState()
     }
 
     fun createLibrary(name: String) {
-            val normalized = name.trim()
-            if (normalized.isBlank()) return
-            val libraries = favoritesStore.createLibrary(normalized)
-            _uiState.value = _uiState.value.copy(
-                libraries = libraries,
-                selectedLibrary = normalized
-            )
+        val normalized = name.trim()
+        if (normalized.isBlank()) return
+        val libraries = favoritesStore.createLibrary(normalized)
+        _uiState.value = _uiState.value.copy(
+            libraries = libraries,
+            selectedLibrary = normalized
+        )
     }
 
     fun selectLibrary(name: String?) {
-            _uiState.value = _uiState.value.copy(selectedLibrary = name)
+        _uiState.value = _uiState.value.copy(selectedLibrary = name)
     }
 
     fun toggleLibrarySong(library: String, song: Song) {
-            val libraries = favoritesStore.toggleLibrarySong(library, song.id)
-            _uiState.value = _uiState.value.copy(libraries = libraries)
+        val libraries = favoritesStore.toggleLibrarySong(library, song.id)
+        _uiState.value = _uiState.value.copy(libraries = libraries)
     }
 
     fun next() {
@@ -272,35 +330,72 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun loadSongs() {
         viewModelScope.launch {
-            val state = _uiState.value
-            _uiState.value = state.copy(isLoading = true, error = null)
+            val cachedSongs = repository.loadCachedSongs()
+            if (cachedSongs.isNotEmpty() && _uiState.value.catalogSongs.isEmpty()) {
+                applyLoadedSongs(cachedSongs)
+            } else if (_uiState.value.catalogSongs.isEmpty()) {
+                _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+            }
+
             try {
                 val songs = repository.loadSongs()
-                val readyController = controller
-                if (readyController != null) {
-                    val savedIndex = songs.indexOfFirst { it.id == savedPlayback.songId }
-                    playerController.playQueue(
-                        readyController,
-                        songs,
-                        startIndex = savedIndex.coerceAtLeast(0),
-                        startPositionMs = savedPlayback.positionMs
+                if (songs != _uiState.value.catalogSongs || _uiState.value.isLoading) {
+                    applyLoadedSongs(songs)
+                    repository.saveCachedSongs(songs)
+                }
+            } catch (error: Throwable) {
+                if (_uiState.value.catalogSongs.isEmpty()) {
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        error = error.message ?: "Unable to load songs"
                     )
                 }
-                val genres = (listOf("All") + songs.map { it.genre }.distinct()).sorted()
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    songs = songs,
-                    catalogSongs = songs,
-                    featuredSong = songs.randomOrNull(),
-                    genres = genres
-                )
-                applyLocalFilters()
-            } catch (error: Throwable) {
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    error = error.message ?: "Unable to load songs"
-                )
             }
+        }
+    }
+
+    private fun applyLoadedSongs(songs: List<Song>) {
+        val readyController = controller
+        if (readyController != null) {
+            val savedIndex = songs.indexOfFirst { it.id == savedPlayback.songId }
+            playerController.playQueue(
+                readyController,
+                songs,
+                startIndex = savedIndex.coerceAtLeast(0),
+                startPositionMs = savedPlayback.positionMs
+            )
+        }
+        val existingFeaturedId = _uiState.value.featuredSong?.id
+        val featured = songs.firstOrNull { it.id == existingFeaturedId } ?: songs.randomOrNull()
+        val genres = (listOf("All") + songs.map { it.genre }.distinct()).sorted()
+        _uiState.value = _uiState.value.copy(
+            isLoading = false,
+            error = null,
+            catalogSongs = songs,
+            featuredSong = featured,
+            genres = genres
+        )
+        applyLocalFilters()
+
+        val activeId = readyController?.currentMediaItem?.mediaId ?: featured?.id
+        if (activeId != null) {
+            prefetchNextTrack(activeId)
+        }
+    }
+
+    private fun prefetchNextTrack(currentSongId: String) {
+        val catalog = _uiState.value.catalogSongs
+        if (catalog.isEmpty()) return
+        val currentIndex = catalog.indexOfFirst { it.id == currentSongId }
+        val nextSong = if (currentIndex >= 0) {
+            catalog[(currentIndex + 1) % catalog.size]
+        } else {
+            catalog.first()
+        }
+        val url = nextSong.audioUrl ?: return
+        prefetchJob?.cancel()
+        prefetchJob = viewModelScope.launch {
+            AudioCache.prefetch(getApplication(), url)
         }
     }
 
@@ -341,18 +436,25 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private fun startProgressUpdates() {
         viewModelScope.launch {
             while (isActive) {
-                controller?.let {
-                    _uiState.value = _uiState.value.copy(
-                        positionMs = it.currentPosition.coerceAtLeast(0L),
-                        durationMs = it.duration.takeIf { duration -> duration > 0L } ?: 0L
-                    )
-                    val position = it.currentPosition
-                    if (kotlin.math.abs(position - lastPersistedPositionMs) >= 5_000L) {
-                        lastPersistedPositionMs = position
-                        savePlaybackState()
+                val activeController = controller
+                if (activeController != null) {
+                    val isPlaying = activeController.isPlaying
+                    if (isPlaying || _uiState.value.nowPlayingOpen) {
+                        val pos = activeController.currentPosition.coerceAtLeast(0L)
+                        val dur = activeController.duration.takeIf { duration -> duration > 0L } ?: 0L
+                        val prev = _progressState.value
+                        if (pos != prev.positionMs || dur != prev.durationMs) {
+                            _progressState.value = PlaybackProgress(positionMs = pos, durationMs = dur)
+                        }
+                        if (isPlaying && kotlin.math.abs(pos - lastPersistedPositionMs) >= 5_000L) {
+                            lastPersistedPositionMs = pos
+                            savePlaybackState()
+                        }
                     }
+                    delay(if (isPlaying) 250L else 500L)
+                } else {
+                    delay(250L)
                 }
-                delay(250)
             }
         }
     }
@@ -360,14 +462,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private fun syncControllerState(controller: MediaController?) {
         controller ?: return
         val metadata = controller.mediaMetadata
+        val pos = controller.currentPosition.coerceAtLeast(0L)
+        val dur = controller.duration.takeIf { it > 0L } ?: _progressState.value.durationMs
+        _progressState.value = PlaybackProgress(positionMs = pos, durationMs = dur)
         _uiState.value = _uiState.value.copy(
             isPlaying = controller.isPlaying,
             title = metadata.title?.toString().orEmpty().ifBlank { _uiState.value.title },
             artist = metadata.artist?.toString().orEmpty().ifBlank { _uiState.value.artist },
             coverUrl = metadata.artworkUri?.toString().orEmpty().ifBlank { _uiState.value.coverUrl },
             currentSongId = controller.currentMediaItem?.mediaId ?: _uiState.value.currentSongId,
-            positionMs = controller.currentPosition.coerceAtLeast(0L),
-            durationMs = controller.duration.takeIf { it > 0L } ?: _uiState.value.durationMs,
             shuffleEnabled = controller.shuffleModeEnabled,
             repeatMode = when (controller.repeatMode) {
                 Player.REPEAT_MODE_ONE -> RepeatMode.One
@@ -384,7 +487,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             title = state.title,
             artist = state.artist,
             coverUrl = state.coverUrl,
-            positionMs = state.positionMs,
+            positionMs = _progressState.value.positionMs,
             shuffleEnabled = state.shuffleEnabled,
             repeatMode = when (state.repeatMode) {
                 RepeatMode.One -> Player.REPEAT_MODE_ONE
@@ -396,6 +499,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         sleepTimerJob?.cancel()
+        prefetchJob?.cancel()
         controller?.removeListener(playerListener)
         playerController.release()
         super.onCleared()

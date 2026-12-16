@@ -87,6 +87,7 @@ import com.vibeon.app.ui.AppScreen
 import com.vibeon.app.ui.PlayerViewModel
 import com.vibeon.app.ui.RepeatMode
 import com.vibeon.app.ui.SearchSort
+import com.vibeon.app.playback.AudioMode
 
 private val Purple = Color(0xFF7C4DFF)
 private val DeepPurple = Color(0xFF26144F)
@@ -114,6 +115,7 @@ class MainActivity : ComponentActivity() {
                 if (player.nowPlayingOpen) {
                     FullScreenPlayer(
                         state = player,
+                        progressFlow = playerViewModel.progressState,
                         onDismiss = { playerViewModel.openNowPlaying(false) },
                         onToggle = playerViewModel::togglePlayback,
                         onNext = playerViewModel::next,
@@ -123,6 +125,7 @@ class MainActivity : ComponentActivity() {
                         onSeek = playerViewModel::seekTo,
                         onSeekBy = playerViewModel::seekBy,
                         onSleepTimer = playerViewModel::setSleepTimer,
+                        onAudioMode = playerViewModel::setAudioMode,
                         onNavigate = { screen ->
                             playerViewModel.openNowPlaying(false)
                             playerViewModel.selectScreen(screen)
@@ -318,7 +321,9 @@ private fun FavoritesScreen(
     onPlay: (Song) -> Unit,
     onFavorite: (Song) -> Unit
 ) {
-    val favorites = player.catalogSongs.filter { it.id in player.favoriteIds }
+    val favorites = remember(player.catalogSongs, player.favoriteIds) {
+        player.catalogSongs.filter { it.id in player.favoriteIds }
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         Header("Favorites", "${favorites.size} saved songs")
         if (favorites.isEmpty()) {
@@ -364,8 +369,8 @@ private fun FeaturedHero(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(4f / 3f)
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp)
+            .aspectRatio(4f / 3f),
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(containerColor = Color(0xFF24242D))
     ) {
@@ -373,9 +378,7 @@ private fun FeaturedHero(
             AsyncImage(
                 model = song.coverImageUrl,
                 contentDescription = song.title,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = 12.dp),
+                modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
             Box(
@@ -396,14 +399,13 @@ private fun FeaturedHero(
                     song.title,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Black,
-                    maxLines = 2,
-                    minLines = 2
+                    maxLines = 2
                 )
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     "${song.artist} • ${song.genre}",
                     color = Color(0xFFE2E2EA),
-                    maxLines = 2,
-                    minLines = 2
+                    maxLines = 2
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -604,7 +606,9 @@ private fun MiniPlayer(
     onSwipeNext: () -> Unit,
     onOpen: () -> Unit
 ) {
-    val song = state.catalogSongs.firstOrNull { it.id == state.currentSongId }
+    val song = remember(state.catalogSongs, state.currentSongId) {
+        state.catalogSongs.firstOrNull { it.id == state.currentSongId }
+    }
     var dragDistance by remember { mutableStateOf(0f) }
     Surface(
         onClick = onOpen,
@@ -714,6 +718,7 @@ private fun IconButtonCompact(
 @Composable
 private fun FullScreenPlayer(
     state: com.vibeon.app.ui.PlayerUiState,
+    progressFlow: kotlinx.coroutines.flow.StateFlow<com.vibeon.app.ui.PlaybackProgress>,
     onDismiss: () -> Unit,
     onToggle: () -> Unit,
     onNext: () -> Unit,
@@ -723,10 +728,13 @@ private fun FullScreenPlayer(
     onSeek: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
     onSleepTimer: (Int?) -> Unit,
+    onAudioMode: (AudioMode) -> Unit,
     onNavigate: (AppScreen) -> Unit,
     onFavorite: (Song) -> Unit
 ) {
-    val song = state.catalogSongs.firstOrNull { it.id == state.currentSongId }
+    val song = remember(state.catalogSongs, state.currentSongId) {
+        state.catalogSongs.firstOrNull { it.id == state.currentSongId }
+    }
     var timerMenuExpanded by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
@@ -836,10 +844,23 @@ private fun FullScreenPlayer(
                         initialDelayMillis = 900
                     )
             )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(AudioMode.Clear, AudioMode.Bass, AudioMode.Spatial360).forEach { mode ->
+                    FilterChip(
+                        selected = state.audioMode == mode,
+                        onClick = { onAudioMode(mode) },
+                        label = { Text(mode.label) }
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+            }
             Spacer(modifier = Modifier.height(18.dp))
             PlayerProgress(
-                positionMs = state.positionMs,
-                durationMs = state.durationMs,
+                progressFlow = progressFlow,
                 onSeek = onSeek
             )
             Spacer(modifier = Modifier.height(12.dp))
@@ -912,10 +933,12 @@ private fun FullScreenPlayer(
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 private fun PlayerProgress(
-    positionMs: Long,
-    durationMs: Long,
+    progressFlow: kotlinx.coroutines.flow.StateFlow<com.vibeon.app.ui.PlaybackProgress>,
     onSeek: (Long) -> Unit
 ) {
+    val progressState by progressFlow.collectAsState()
+    val positionMs = progressState.positionMs
+    val durationMs = progressState.durationMs
     var draggingPosition by remember { mutableStateOf<Float?>(null) }
     val progress = if (durationMs > 0L) {
         (draggingPosition ?: positionMs.toFloat()) / durationMs.toFloat()
@@ -1025,7 +1048,10 @@ private fun LibraryScreenView(
     var libraryName by remember { mutableStateOf("") }
     val selected = player.selectedLibrary
     val selectedIds = selected?.let(player.libraries::get).orEmpty()
-    val selectedSongs = player.catalogSongs.filter { it.id in selectedIds }
+    val selectedSongs = remember(player.catalogSongs, selectedIds) {
+        player.catalogSongs.filter { it.id in selectedIds }
+    }
+    val libraryNames = remember(player.libraries) { player.libraries.keys.toList() }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1065,7 +1091,7 @@ private fun LibraryScreenView(
                         label = { Text("All songs") }
                     )
                 }
-                items(player.libraries.keys.toList()) { name ->
+                items(libraryNames) { name ->
                     FilterChip(
                         selected = selected == name,
                         onClick = { onSelect(name) },

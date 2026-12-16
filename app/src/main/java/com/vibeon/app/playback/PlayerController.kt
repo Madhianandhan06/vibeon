@@ -2,6 +2,7 @@ package com.vibeon.app.playback
 
 import android.content.ComponentName
 import android.content.Context
+import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
@@ -45,11 +46,29 @@ class PlayerController(context: Context) {
             return
         }
 
+        if (controller.mediaItemCount == songs.size) {
+            var unchanged = true
+            for (index in songs.indices) {
+                if (controller.getMediaItemAt(index).mediaId != songs[index].id) {
+                    unchanged = false
+                    break
+                }
+            }
+            if (unchanged) {
+                return
+            }
+        }
+
         val items = songs.map(::toMediaItem)
         val currentItemId = controller.currentMediaItem?.mediaId
-        val currentIndex = items.indexOfFirst { it.mediaId == currentItemId }
+        val currentIndex = if (currentItemId == null) {
+            -1
+        } else {
+            songs.indexOfFirst { it.id == currentItemId }
+        }
         val shouldPreservePlayback =
-            currentItemId != null &&
+            !playImmediately &&
+                currentItemId != null &&
                 controller.mediaItemCount > 0 &&
                 currentIndex >= 0
         val targetIndex =
@@ -58,13 +77,6 @@ class PlayerController(context: Context) {
         val targetPosition =
             if (shouldPreservePlayback) controller.currentPosition else startPositionMs
         val wasPlaying = controller.isPlaying
-
-        val currentIds = List(controller.mediaItemCount) { index ->
-            controller.getMediaItemAt(index).mediaId
-        }
-        if (currentIds == items.map { it.mediaId }) {
-            return
-        }
 
         controller.setMediaItems(items, targetIndex, targetPosition)
         controller.prepare()
@@ -84,25 +96,10 @@ class PlayerController(context: Context) {
         songs: List<Song>,
         enabled: Boolean
     ) {
-        if (songs.isEmpty()) return
-
-        val currentId = controller.currentMediaItem?.mediaId
-        val currentPosition = controller.currentPosition
-        val wasPlaying = controller.isPlaying
-        val orderedItems = songs.map(::toMediaItem)
-        val shuffledItems = if (enabled) {
-            val current = orderedItems.firstOrNull { it.mediaId == currentId }
-            val remaining = orderedItems.filterNot { it.mediaId == currentId }.shuffled()
-            if (current != null) listOf(current) + remaining else remaining
-        } else {
-            orderedItems
+        if (controller.mediaItemCount == 0 && songs.isNotEmpty()) {
+            playQueue(controller, songs)
         }
-        val targetIndex = shuffledItems.indexOfFirst { it.mediaId == currentId }.coerceAtLeast(0)
-
-        controller.setMediaItems(shuffledItems, targetIndex, currentPosition)
         controller.shuffleModeEnabled = enabled
-        controller.prepare()
-        if (wasPlaying) controller.play()
     }
 
     fun release() {
@@ -121,7 +118,7 @@ class PlayerController(context: Context) {
                     .setAlbumTitle(song.album)
                     .setGenre(song.genre)
                     .setArtworkUri(
-                        song.coverImageUrl?.takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it) }
+                        song.coverImageUrl?.takeIf { it.isNotBlank() }?.let(Uri::parse)
                     )
                     .build()
             )

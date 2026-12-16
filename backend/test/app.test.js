@@ -35,6 +35,13 @@ function createSongModel(items = []) {
     async create(data) {
       return { _id: "song-id", ...data };
     },
+    async updateOne(filter, update) {
+      if (items[0] && items[0]._id === filter._id) {
+        items[0].audio64Key = update.$set.audio64Key;
+        return { modifiedCount: 1 };
+      }
+      return { modifiedCount: 0 };
+    },
     findById() {
       return {
         async lean() {
@@ -58,6 +65,56 @@ test("lists songs with pagination and range headers", async () => {
   assert.equal(response.headers["accept-ranges"], "bytes");
   assert.equal(response.body.pagination.total, 1);
   assert.equal(response.body.items[0].title, "Test");
+  assert.equal(response.body.items[0].playback64Url, "/api/songs/1/stream/64");
+});
+
+test("transcodes existing songs on demand and streams 64 kbps ranges", async () => {
+  const song = { _id: "1", audioKey: "audio/original.mp3" };
+  const source = new PassThrough();
+  source.end(Buffer.from("original"));
+  const encoded = new PassThrough();
+  encoded.end(Buffer.from("low-rate"));
+  const app = createApp({
+    songModel: createSongModel([song]),
+    storageService: {
+      async getObject(key, range) {
+        if (key === "audio/original.mp3") {
+          assert.equal(range, undefined);
+          return { body: source };
+        }
+        assert.equal(key, "audio-64/1.mp3");
+        assert.equal(range, "bytes=0-7");
+        return {
+          body: encoded,
+          contentLength: 8,
+          contentRange: "bytes 0-7/8",
+          contentType: "audio/mpeg"
+        };
+      },
+      async upload(kind, file) {
+        assert.equal(kind, "audio-64");
+        assert.equal(file.mimetype, "audio/mpeg");
+        assert.deepEqual(file.buffer, Buffer.from("encoded"));
+        return { key: "audio-64/1.mp3" };
+      },
+      async remove() {}
+    },
+    audioTranscoder: async (input) => {
+      assert.deepEqual(input, Buffer.from("original"));
+      return Buffer.from("encoded");
+    },
+    authService
+  });
+
+  const response = await request(app)
+    .get("/api/songs/1/stream/64")
+    .set("Range", "bytes=0-7");
+
+  assert.equal(response.status, 206);
+  assert.equal(response.headers["content-range"], "bytes 0-7/8");
+  assert.equal(response.headers["accept-ranges"], "bytes");
+  assert.equal(response.body.toString(), "low-rate");
+  assert.equal(song.audio64Key, "audio-64/1.mp3");
 });
 
 test("returns 404 for an unknown route", async () => {

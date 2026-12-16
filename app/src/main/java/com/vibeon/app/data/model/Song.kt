@@ -12,7 +12,8 @@ data class Song(
     @Json(name = "coverImageUrl") val coverImageUrl: String? = null,
     @Json(name = "audioUrl") val audioUrl: String? = null,
     @Json(name = "coverUrl") val coverUrl: String? = null,
-    @Json(name = "playbackUrl") val playbackUrl: String? = null
+    @Json(name = "playbackUrl") val playbackUrl: String? = null,
+    @Json(name = "playback64Url") val playback64Url: String? = null
 )
 
 data class SongsPage(
