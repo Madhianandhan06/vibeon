@@ -20,14 +20,20 @@ object ApiClient {
         maxRequestsPerHost = 12
     }
 
-    val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .dispatcher(dispatcher)
-        .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
+    private val connectionPool = ConnectionPool(8, 5, TimeUnit.MINUTES)
+
+    private fun createHttpClient(readTimeoutSeconds: Long): OkHttpClient =
+        OkHttpClient.Builder()
+            .dispatcher(dispatcher)
+            .connectionPool(connectionPool)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(readTimeoutSeconds, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+
+    val httpClient: OkHttpClient = createHttpClient(20)
+    val streamingHttpClient: OkHttpClient = createHttpClient(5 * 60)
 
     val songApi: SongApi = Retrofit.Builder()
         .baseUrl(BuildConfig.API_BASE_URL)

@@ -41,7 +41,7 @@ object AudioCache {
 
     fun dataSourceFactory(context: Context): CacheDataSource.Factory {
         val upstream = upstreamFactory ?: synchronized(this) {
-            upstreamFactory ?: OkHttpDataSource.Factory(ApiClient.httpClient)
+            upstreamFactory ?: OkHttpDataSource.Factory(ApiClient.streamingHttpClient)
                 .setUserAgent("VibeonAndroid/1.0")
                 .also { upstreamFactory = it }
         }
